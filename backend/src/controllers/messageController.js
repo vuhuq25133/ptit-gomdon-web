@@ -1,8 +1,6 @@
 const pool = require('../config/db');
 
-/**
- * Helper dùng chung: Gửi tin nhắn ra kênh thật (Facebook Messenger / Zalo Bridge)
- */
+// Gửi tin nhắn ra kênh ngoài (Messenger / Zalo Bridge)
 const dispatchChannelMessage = async (channel, recipientId, text) => {
   const cleanText = String(text || '').trim();
   if (!recipientId || !cleanText) {
@@ -57,11 +55,7 @@ const dispatchChannelMessage = async (channel, recipientId, text) => {
   return { delivered: false, reason: `unsupported_channel_${channel}` };
 };
 
-/**
- * Task B.2: Tự động gửi thông báo xác nhận đơn & mã vận đơn VNPOST_... về FB/Zalo khách
- * đồng thời lưu bản ghi vào bảng `messages` để hiển thị ngay trên Cột 2.
- * Sử dụng khóa `external_message_id` (UNIQUE conversation_id, external_message_id) để chống gửi trùng 100% ở tầng DB!
- */
+// Gửi thông báo xác nhận đơn & mã vận đơn về FB/Zalo khách
 const sendSystemNotificationToCustomer = async (customerId, channel, content, dedupKey = null) => {
   if (!customerId || !channel || !content) {
     return { notified: false, reason: 'missing_params' };
@@ -87,7 +81,7 @@ const sendSystemNotificationToCustomer = async (customerId, channel, content, de
       RETURNING id, conversation_id, sender_type, content, has_extracted_order, created_at;
     `, [conv.id, content.trim(), dedupKey]);
 
-    // Nếu xung đột khóa chống trùng -> Tin báo mã vận đơn này ĐÃ được gửi trước đó -> Dừng ngay, không gửi lặp ra FB/Zalo!
+    // Đã gửi trước đó (trùng external_message_id) -> bỏ qua
     if (dedupKey && insertResult.rows.length === 0) {
       return { notified: false, duplicate_prevented: true };
     }
@@ -105,11 +99,7 @@ const sendSystemNotificationToCustomer = async (customerId, channel, content, de
   }
 };
 
-/**
- * GET /api/conversations/:id/messages
- * Lấy toàn bộ lịch sử tin nhắn xuyên suốt của khách hàng trong hội thoại (cho Cột 2),
- * gộp theo đúng cặp (channel, channel_conversation_id) để hiển thị liền mạch như Messenger thật.
- */
+// GET /api/conversations/:id/messages
 const getMessages = async (req, res) => {
   const { id } = req.params;
   try {
@@ -135,10 +125,7 @@ const getMessages = async (req, res) => {
   }
 };
 
-/**
- * POST /api/conversations/:id/messages
- * Gửi tin nhắn phản hồi cho khách (Lưu DB + Gọi Meta Graph API / Zalo Bridge).
- */
+// POST /api/conversations/:id/messages
 const sendMessage = async (req, res) => {
   const { id } = req.params;
   const { content } = req.body;

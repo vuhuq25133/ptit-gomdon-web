@@ -3,10 +3,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ============================================================
-   SHADCN/UI + WORLD OF WALKER OBSIDIAN DARK TOKENS
-   Obsidian Neutral Charcoal • Single Flat Teal Accent (#0E8FA6)
-   ============================================================ */
+/* Obsidian dark theme tokens */
 :root,
 .dark {
   --background: #090a0c;

@@ -497,7 +497,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
 
   return (
     <div className="flex flex-col h-full bg-card text-foreground overflow-y-auto">
-      {/* Header Cột 3 */}
+      {/* Header */}
       <div className="px-3.5 py-3 border-b border-white/[0.08] bg-card sticky top-0 z-10">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -598,7 +598,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
 
       {/* Nội dung chi tiết phiếu & Form chỉnh sửa */}
       <div className="p-3 space-y-3 flex-1">
-        {/* Khối 1: Thông tin giao hàng */}
+      {/* Thông tin giao hàng */}
         <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-2.5">
           <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
             <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
@@ -704,7 +704,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           </div>
         </div>
 
-        {/* Khối 2: Danh sách mặt hàng & Nút (+) thêm mặt hàng ở góc phải trên */}
+        {/* Mặt hàng */}
         <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-2.5">
           <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
             <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
@@ -839,7 +839,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           </div>
         </div>
 
-        {/* Khối 3: Tổng thanh toán COD */}
+        {/* Tổng COD */}
         <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-1.5 text-xs">
           <div className="flex justify-between text-zinc-400">
             <span>Tiền hàng ({items.reduce((acc, it) => acc + it.quantity, 0)} món)</span>
@@ -868,7 +868,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         </div>
       </div>
 
-      {/* Footer Cột 3 */}
+      {/* Actions */}
       <div className="p-3 border-t border-white/[0.08] bg-card sticky bottom-0 space-y-2">
         {isDraft ? (
           <>

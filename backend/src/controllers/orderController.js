@@ -1,11 +1,7 @@
 const pool = require('../config/db');
 const { sendSystemNotificationToCustomer } = require('./messageController');
 
-/**
- * GET /api/orders/catalog
- * Lấy danh sách SKU chuẩn tập trung (Single Source of Truth) trực tiếp từ Python Middleware
- * (`/inbound/landing-page/catalog` đọc từ `app/core/catalog.py`) — không cần tạo thêm bảng phụ.
- */
+// GET /api/orders/catalog
 const getCatalog = async (req, res) => {
   try {
     const mwUrl = process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
@@ -37,7 +33,7 @@ const getCatalog = async (req, res) => {
     }
 
     if (rawSkus.length > 0) {
-      // Tính tồn kho thực tế trực tiếp từ bảng orders & order_items (không cần thêm bảng DB mới)
+      // Tính tồn kho khả dụng từ orders & order_items
       const usageMap = {};
       try {
         const { rows } = await pool.query(`
@@ -79,10 +75,7 @@ const getCatalog = async (req, res) => {
   return res.json({ success: true, count: 0, data: [] });
 };
 
-/**
- * GET /api/orders/draft/:customerId?channel=facebook|zalo
- * Lấy đơn nháp mới nhất của khách đúng theo kênh hội thoại đang mở (cho Cột 3 - Task A.3).
- */
+// GET /api/orders/draft/:customerId?channel=facebook|zalo
 const getDraftOrder = async (req, res) => {
   const { customerId } = req.params;
   const channel = req.query.channel ? String(req.query.channel).trim().toLowerCase() : null;
@@ -131,7 +124,7 @@ const getDraftOrder = async (req, res) => {
         ${channelClause}
         AND o.status IN ('draft', 'processing', 'pushed_to_vietship')
       GROUP BY o.id
-      ORDER BY 
+      ORDER BY
         (CASE WHEN o.status = 'draft' THEN 0 ELSE 1 END),
         COALESCE(o.updated_at, o.created_at) DESC
       LIMIT 1;
@@ -147,10 +140,7 @@ const getDraftOrder = async (req, res) => {
   }
 };
 
-/**
- * Helper: Gọi FastAPI nội bộ đẩy đơn hàng sang VietShip (có timeout 4.5s chống treo)
- * và tự động nhắn báo mã vận đơn VNPOST_... về FB/Zalo khách (Task B.1 + B.2).
- */
+// Gọi Middleware đẩy đơn sang VietShip và báo mã vận đơn cho khách
 const syncOrderWithVietshipAndNotify = async (orderRecord) => {
   const mwUrl = process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
   let vietshipResult = { success: false, error: 'Chưa kết nối VietShip' };
@@ -176,7 +166,7 @@ const syncOrderWithVietshipAndNotify = async (orderRecord) => {
     orderRecord.vietship_order_id = vietshipResult.vietship_order_id || orderRecord.vietship_order_id;
     orderRecord.tracking_code = vietshipResult.tracking_code || orderRecord.tracking_code;
 
-    // Task B.2: Chỉ nhắn báo khách nếu đây là lần đẩy thành công mới (chống nhắn lặp nếu already_pushed)
+    // Chỉ nhắn báo khách khi đẩy mới thành công
     if (!vietshipResult.already_pushed && ['facebook', 'zalo'].includes(orderRecord.source_channel)) {
       const formattedTotal = Number(orderRecord.total_amount || 0).toLocaleString('vi-VN');
       const addrLine = [orderRecord.shipping_address, orderRecord.shipping_city]
@@ -205,13 +195,7 @@ const syncOrderWithVietshipAndNotify = async (orderRecord) => {
   };
 };
 
-/**
- * POST /api/orders/:orderId/confirm  (Task 2.6 + Task B.1 & B.2)
- * 1. Bọc Transaction BEGIN...COMMIT & khóa `WHERE id = $7 AND status = 'draft'` chống bấm đúp / hỏng dữ liệu.
- * 2. Tự động tính lại `total_amount` từ `order_items` trong cùng transaction.
- * 3. Đẩy đơn sang VietShip lấy mã `ST_...` & `VNPOST_...` (ghi `sync_audit_logs`).
- * 4. Nếu đẩy VietShip thành công -> tự nhắn báo mã vận đơn ngược về FB/Zalo khách & lưu vào Cột 2.
- */
+// POST /api/orders/:orderId/confirm
 const confirmOrder = async (req, res) => {
   const { orderId } = req.params;
   const {
@@ -229,7 +213,7 @@ const confirmOrder = async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Khóa chỉ cho phép chốt khi đơn đang ở trạng thái 'draft' (chống bấm đúp gửi 2 lần sang VietShip / nhắn 2 lần cho khách)
+    // Chỉ chốt đơn đang ở trạng thái draft (chống bấm đúp)
     const updateRes = await client.query(`
       UPDATE orders
       SET
@@ -272,7 +256,7 @@ const confirmOrder = async (req, res) => {
 
     confirmedOrder = updateRes.rows[0];
 
-    // Bug 2 Fix: Chặn chốt & đẩy VietShip nếu thiếu SĐT hoặc Địa chỉ/Tỉnh thành vẫn còn rỗng / 'Chưa rõ'
+    // Chặn chốt đơn thiếu SĐT hoặc địa chỉ/tỉnh chưa rõ
     const finalPhone = String(confirmedOrder.shipping_phone || '').trim();
     const finalAddr = String(confirmedOrder.shipping_address || '').trim();
     const finalCity = String(confirmedOrder.shipping_city || '').trim();
@@ -298,7 +282,7 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    // Bug 4 Fix: Đồng bộ địa chỉ giao hàng chuẩn hóa mà nhân viên vừa chốt ngược về hồ sơ customers
+    // Đồng bộ địa chỉ đã chuẩn hóa ngược về bảng customers
     if (confirmedOrder.customer_id) {
       await client.query(`
         UPDATE customers
@@ -309,7 +293,7 @@ const confirmOrder = async (req, res) => {
       `, [finalAddr, finalCity, confirmedOrder.customer_id]);
     }
 
-    // Cập nhật lại các dòng sản phẩm trong cùng Transaction (nếu nhân viên chỉnh sửa)
+    // Cập nhật order_items trong cùng transaction nếu có chỉnh sửa
     if (items && Array.isArray(items) && items.length > 0) {
       await client.query('DELETE FROM order_items WHERE order_id = $1', [orderId]);
       for (const it of items) {
@@ -327,7 +311,7 @@ const confirmOrder = async (req, res) => {
         ]);
       }
 
-      // Luôn tính lại tổng tiền khớp 100% từ order_items trong cùng transaction
+      // Tính lại total_amount từ order_items
       const sumRes = await client.query(
         'SELECT COALESCE(SUM(quantity * price), 0) AS real_total FROM order_items WHERE order_id = $1;',
         [orderId]
@@ -347,7 +331,7 @@ const confirmOrder = async (req, res) => {
     client.release();
   }
 
-  // Sau khi COMMIT an toàn -> Đẩy sang VietShip & Tự động nhắn mã vận đơn về FB/Zalo khách
+  // Đẩy VietShip và nhắn mã vận đơn sau khi COMMIT
   const syncMeta = await syncOrderWithVietshipAndNotify(confirmedOrder);
 
   return res.json({
@@ -357,9 +341,7 @@ const confirmOrder = async (req, res) => {
   });
 };
 
-/**
- * POST /api/orders/:orderId/push-vietship  (Task B.1 — Nút đẩy lại VietShip khi server kho vừa bật lại)
- */
+// POST /api/orders/:orderId/push-vietship
 const retryPushVietship = async (req, res) => {
   const { orderId } = req.params;
   try {
@@ -389,9 +371,7 @@ const retryPushVietship = async (req, res) => {
   }
 };
 
-/**
- * POST /api/orders/:orderId/cancel  (Task B.1 — Hủy đơn nháp khi khách đổi ý)
- */
+// POST /api/orders/:orderId/cancel
 const cancelOrder = async (req, res) => {
   const { orderId } = req.params;
   const reason = (req.body && req.body.reason ? String(req.body.reason).trim() : '') || 'Nhân viên hủy đơn nháp theo yêu cầu khách';
@@ -421,10 +401,7 @@ const cancelOrder = async (req, res) => {
   }
 };
 
-/**
- * GET /api/orders?channel=&status=&q=  (Task C.1 — Danh sách Tổng hợp Đơn hàng Đa kênh)
- * Gom toàn bộ đơn từ Landing Page, Facebook, Zalo, Shopee, TikTok kèm chi tiết sản phẩm & mã vận đơn VietShip.
- */
+// GET /api/orders?channel=&status=&q
 const getAllOrders = async (req, res) => {
   const channel = req.query.channel ? String(req.query.channel).trim().toLowerCase() : '';
   const status = req.query.status ? String(req.query.status).trim().toLowerCase() : '';
@@ -546,9 +523,7 @@ const GOLD_VIEWS_SQL = `
   GROUP BY action;
 `;
 
-/**
- * GET /api/orders/gold-summary  (Task C.2 — Thống kê Tầng Gold từ 3 SQL Views)
- */
+// GET /api/orders/gold-summary
 const getGoldSummary = async (req, res) => {
   const queryGoldViews = async () => {
     const [byChannelRes, convRateRes, syncRes, custRes] = await Promise.all([
@@ -570,7 +545,7 @@ const getGoldSummary = async (req, res) => {
     try {
       gold = await queryGoldViews();
     } catch (viewErr) {
-      // Nếu DB chưa khởi tạo lại qua FastAPI -> tự tạo 3 Gold Views ngay lập tức
+      // Tự tạo 3 Gold Views nếu DB chưa có
       if (viewErr.code === '42P01') {
         await pool.query(GOLD_VIEWS_SQL);
         gold = await queryGoldViews();

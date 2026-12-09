@@ -128,7 +128,7 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
 
   return (
     <div className="flex flex-col h-full bg-card text-foreground">
-      {/* Header Cột 1 */}
+      {/* Header */}
       <div className="p-3 border-b border-white/[0.08] space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

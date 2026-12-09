@@ -79,9 +79,7 @@ function getStockMeta(opt: CatalogSkuOption) {
   }
 }
 
-/**
- * Ô chọn SKU tích hợp tìm kiếm trực tiếp + Popup tồn kho live qua Portal
- */
+// Combobox chọn SKU kèm popup tồn kho live qua Portal
 export default function SkuCombobox({ value, currentName, options, onChange, onOpen }: SkuComboboxProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -263,7 +261,7 @@ export default function SkuCombobox({ value, currentName, options, onChange, onO
         </div>
       </div>
 
-      {/* Danh sách xổ xuống: cố định tối đa 10 dòng (10 * 36px = 360px) */}
+      {/* Dropdown SKU tối đa 10 dòng */}
       {open && (
         <div className="absolute left-0 right-0 mt-1 z-40 rounded-lg bg-[#111215] border border-white/[0.14] shadow-xl shadow-black/60 overflow-hidden">
           <div className="px-2.5 py-1.5 bg-[#17191D] border-b border-white/[0.08] flex items-center justify-between font-mono text-[10px] text-zinc-400">

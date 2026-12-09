@@ -15,10 +15,9 @@ export default defineConfig({
     },
   },
   server: {
-    port: 3000,        // Đổi từ 5173 -> 3000 theo sổ tay giai đoạn 2
-    strictPort: true,  // Báo lỗi ngay nếu port 3000 bị chiếm, không tự chuyển
+    port: 3000,
+    strictPort: true,
     proxy: {
-      // Proxy API calls từ frontend -> Node.js backend (port 4000)
       '/api': {
         target: 'http://localhost:4000',
         changeOrigin: true,

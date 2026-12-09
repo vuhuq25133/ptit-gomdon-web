@@ -16,11 +16,7 @@ type HubLayoutProps = {
   hasDraftOrder?: boolean
 }
 
-/**
- * HubLayout – shadcn/ui + Obsidian Dark Shell
- * - 2 Tab chính: Hộp thư Chat (3 cột thu gọn linh hoạt) | Đơn hàng gom đa kênh
- * - Phím tắt: Ctrl + B (đóng/mở trái), Ctrl + Alt + B (đóng/mở phải)
- */
+// HubLayout – shadcn/ui + Obsidian Dark Shell
 export default function HubLayout({
   activeTab,
   onTabChange,

@@ -11,7 +11,7 @@ type BaseProductDef = {
 const SIZES = ['S', 'M', 'L', 'XL', 'XXL'] as const
 
 const BASE_PRODUCTS: BaseProductDef[] = [
-  // 1. SHIRT (28 mẫu)
+  // SHIRT (28 mẫu)
   { code: 'AW-SHIRT-WUTJ', name: 'Walkers United Team Jersey', category: 'shirt', price: 636000, keywords: ['ao thun', 'jersey', 'united'] },
   { code: 'AW-SHIRT-FPT', name: 'Faded Play T-shirt', category: 'shirt', price: 331000, keywords: ['ao thun', 'faded play'] },
   { code: 'AW-SHIRT-WOWA', name: 'World Of Walker Anniversary T-Shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'anniversary'] },
@@ -41,7 +41,7 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   { code: 'AW-SHIRT-WOWST', name: 'World of Walker Skyline T-shirt', category: 'shirt', price: 450000, keywords: ['ao thun', 'skyline'] },
   { code: 'AW-SHIRT-98RJ', name: "98' Replica Jersey", category: 'shirt', price: 1165000, keywords: ['98', 'replica', 'jersey'] },
 
-  // 2. HOODIE (23 mẫu)
+  // HOODIE (23 mẫu)
   { code: 'AW-HOOD-UPHBK', name: 'Unity Patch Hoodie / Black', category: 'hoodie', price: 1033000, keywords: ['den', 'black', 'unity patch'] },
   { code: 'AW-HOOD-UPHBL', name: 'Unity Patch Hoodie / Blue', category: 'hoodie', price: 1033000, keywords: ['xanh', 'blue', 'unity patch'] },
   { code: 'AW-HOOD-WRLTZ', name: 'WRL Team Zip Hoodie', category: 'hoodie', price: 1165000, keywords: ['zip', 'khoa keo', 'team'] },
@@ -66,13 +66,13 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   { code: 'AW-HOOD-WOWSZ', name: 'World of Walker Skyline Zip Hoodie', category: 'hoodie', price: 927000, keywords: ['skyline', 'zip'] },
   { code: 'AW-HOOD-WOWSH', name: 'World Of Walker Skyline Hoodie', category: 'hoodie', price: 847000, keywords: ['skyline'] },
 
-  // 3. LONGSLEEVE (4 mẫu)
+  // LONGSLEEVE (4 mẫu)
   { code: 'AW-LS-WRLL', name: 'WRL Logo Longsleeve', category: 'longsleeve', price: 636000, keywords: ['ao dai tay', 'dai tay'] },
   { code: 'AW-LS-FGL', name: 'Faded Grafitti Longsleeve', category: 'longsleeve', price: 662000, keywords: ['ao dai tay', 'dai tay', 'graffiti', 'grafitti'] },
   { code: 'AW-LS-HHL', name: 'Heading Home Longsleeve', category: 'longsleeve', price: 636000, keywords: ['ao dai tay', 'dai tay', 'heading home'] },
   { code: 'AW-LS-PD8L', name: 'Prophecy Disc VIII Longsleeve', category: 'longsleeve', price: 662000, keywords: ['ao dai tay', 'dai tay', 'prophecy'] },
 
-  // 4. JACKET (3 mẫu)
+  // JACKET (3 mẫu)
   { code: 'AW-JKT-CLV1', name: 'Core LV1 Windbreaker', category: 'jacket', price: 1165000, keywords: ['ao khoac', 'ao gio', 'windbreaker'] },
   { code: 'AW-JKT-TLSJ', name: 'The Legendary Sandstone Jacket', category: 'jacket', price: 5134000, keywords: ['ao khoac', 'sandstone', 'legendary'] },
   { code: 'AW-JKT-AWF1', name: 'Alan Walker F1 Stage Jacket', category: 'jacket', price: 4341000, keywords: ['ao khoac', 'f1', 'stage jacket'] },
@@ -90,10 +90,7 @@ function defaultInitialStock(sku: string, size: string): number {
   return val >= 2 ? val : 3
 }
 
-/**
- * Đủ 290 mã SKU (58 mẫu x 5 size S..XXL) đồng bộ 1-1 với `middleware/app/core/catalog.py`.
- * Khi Backend trả dữ liệu live từ `/api/orders/catalog`, hệ thống sẽ ghi đè tồn kho thực tế lên danh mục này.
- */
+// Đủ 290 mã SKU (58 mẫu x 5 size S..XXL) đồng bộ 1-1 với
 export const FULL_CATALOG_SKUS: CatalogSkuOption[] = BASE_PRODUCTS.flatMap((base) =>
   SIZES.map((size) => {
     const sku = `${base.code}-${size}`
@@ -115,9 +112,7 @@ export const FULL_CATALOG_SKUS: CatalogSkuOption[] = BASE_PRODUCTS.flatMap((base
   })
 )
 
-/**
- * Hợp nhất dữ liệu tồn kho live từ Backend vào toàn bộ 290 SKU để không bao giờ sót mặt hàng nào.
- */
+// Hợp nhất tồn kho live từ Backend vào 290 SKU chuẩn
 export function mergeLiveCatalog(liveItems: CatalogSkuOption[]): CatalogSkuOption[] {
   const bySku = new Map<string, CatalogSkuOption>()
   for (const item of FULL_CATALOG_SKUS) {

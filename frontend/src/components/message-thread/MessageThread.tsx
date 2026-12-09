@@ -142,7 +142,7 @@ export default function MessageThread({ conversationId, activeConversation }: Pr
 
   return (
     <div className="flex flex-col h-full bg-background text-foreground">
-      {/* Header Cột 2 */}
+      {/* Header */}
       <div className="px-4 h-14 border-b border-white/[0.08] bg-card flex items-center justify-between gap-3 shrink-0 min-w-0">
         <div className="flex items-center gap-3 min-w-0">
           <img

@@ -5,9 +5,7 @@ import MessageThread from '../components/message-thread/MessageThread'
 import OrderPanel from '../components/order-panel/OrderPanel'
 import OrdersDashboard from '../components/orders-dashboard/OrdersDashboard'
 
-/**
- * HubPage – Màn hình Hộp thư gom Đa kênh 3 Cột + Tab Tổng hợp Đơn hàng Đa kênh (Task C.1)
- */
+// Trang chính: Hộp thư 3 cột và bảng Đơn hàng gom
 export default function HubPage() {
   const [activeTab, setActiveTab] = useState<'chat' | 'orders'>('chat')
   const [activeConvId, setActiveConvId] = useState<number | null>(null)
