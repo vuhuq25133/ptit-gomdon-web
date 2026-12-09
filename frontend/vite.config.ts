@@ -1,3 +1,4 @@
+import path from 'path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
@@ -8,6 +9,11 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  resolve: {
+    alias: {
+      '@': path.resolve(import.meta.dirname, './src'),
+    },
+  },
   server: {
     port: 3000,        // Đổi từ 5173 -> 3000 theo sổ tay giai đoạn 2
     strictPort: true,  // Báo lỗi ngay nếu port 3000 bị chiếm, không tự chuyển

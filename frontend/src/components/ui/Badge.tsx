@@ -1,18 +1,33 @@
-type BadgeProps = {
-  status: 'draft' | 'processing' | 'pending' | string
+import * as React from 'react'
+import { cva, type VariantProps } from 'class-variance-authority'
+import { cn } from '@/lib/utils'
+
+const badgeVariants = cva(
+  'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors',
+  {
+    variants: {
+      variant: {
+        default: 'border-transparent bg-primary text-primary-foreground',
+        secondary: 'border-white/[0.08] bg-[#17191D] text-zinc-300',
+        outline: 'border-white/[0.12] bg-transparent text-zinc-300',
+        teal: 'border-[#0E8FA6]/35 bg-[#0E8FA6]/12 text-[#38C6DF]',
+        amber: 'border-amber-500/25 bg-amber-500/10 text-amber-300',
+        emerald: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300',
+        destructive: 'border-red-500/25 bg-red-500/10 text-red-300',
+      },
+    },
+    defaultVariants: {
+      variant: 'secondary',
+    },
+  }
+)
+
+export interface BadgeProps
+  extends React.HTMLAttributes<HTMLSpanElement>,
+    VariantProps<typeof badgeVariants> {}
+
+function Badge({ className, variant, ...props }: BadgeProps) {
+  return <span className={cn(badgeVariants({ variant }), className)} {...props} />
 }
 
-const STATUS_MAP: Record<string, { label: string; className: string }> = {
-  draft:      { label: 'Chờ chốt 🟡', className: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30' },
-  processing: { label: 'Đã chốt ✅',  className: 'bg-green-500/15 text-green-400 border-green-500/30' },
-  pending:    { label: 'Chờ xử lý 🔴', className: 'bg-red-500/15 text-red-400 border-red-500/30' },
-}
-
-export default function Badge({ status }: BadgeProps) {
-  const cfg = STATUS_MAP[status] ?? { label: status, className: 'bg-white/10 text-white/60 border-white/20' }
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${cfg.className}`}>
-      {cfg.label}
-    </span>
-  )
-}
+export { Badge, badgeVariants }

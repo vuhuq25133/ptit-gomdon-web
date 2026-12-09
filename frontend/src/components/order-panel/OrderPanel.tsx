@@ -1,5 +1,54 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import type { ConversationItem } from '../conversation-list/ConversationList'
+import {
+  ClipboardList,
+  MapPin,
+  ShoppingBag,
+  Truck,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  RefreshCw,
+  Minus,
+  Plus,
+  Trash2,
+  Search,
+  Pencil,
+  Info,
+  Loader2,
+  Copy,
+  Check
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { ConversationItem } from '@/components/conversation-list/ConversationList'
+import SkuCombobox from './SkuCombobox'
+import { FULL_CATALOG_SKUS, mergeLiveCatalog } from '@/data/catalog'
+import {
+  loadCachedCatalog,
+  saveCachedCatalog,
+  loadCachedOrder,
+  saveCachedOrder
+} from '@/utils/realtimeCache'
 
 export type OrderItem = {
   id?: number
@@ -15,13 +64,15 @@ export type OrderItem = {
 export type OrderDetail = {
   id: number
   order_code: string
-  status: 'draft' | 'processing' | string
+  status: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | string
   total_amount: number | string
   shipping_name: string
   shipping_phone: string
   shipping_address: string
   shipping_city: string
   source_channel: string
+  vietship_order_id?: string | null
+  tracking_code?: string | null
   note?: string
   created_at: string
   items?: OrderItem[]
@@ -30,87 +81,68 @@ export type OrderDetail = {
 type Props = {
   customerId: number | null
   activeConversation?: ConversationItem | null
-  onOrderConfirmed?: () => void
+  onOrderStatusChange?: (newStatus: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null) => void
 }
 
-const SKU_OPTIONS = [
-  { sku: 'POLO-BLK-M', name: 'Áo Polo Cotton Nam Classic - Đen / Size M', price: 250000 },
-  { sku: 'POLO-BLK-L', name: 'Áo Polo Cotton Nam Classic - Đen / Size L', price: 250000 },
-  { sku: 'POLO-BLK-XL', name: 'Áo Polo Cotton Nam Classic - Đen / Size XL', price: 250000 },
-  { sku: 'POLO-WHT-M', name: 'Áo Polo Cotton Nam Classic - Trắng / Size M', price: 250000 },
-  { sku: 'POLO-WHT-L', name: 'Áo Polo Cotton Nam Classic - Trắng / Size L', price: 250000 },
-  { sku: 'POLO-WHT-XL', name: 'Áo Polo Cotton Nam Classic - Trắng / Size XL', price: 250000 },
-]
+export type CatalogSkuOption = {
+  sku: string
+  name: string
+  base_name?: string
+  price: number
+  category?: string
+  size?: string
+  stock?: number
+  initial_stock?: number
+  sold_qty?: number
+  reserved_qty?: number
+  available_stock?: number
+  keywords?: string[]
+}
 
 // Danh mục 34 tỉnh/thành phố sau sáp nhập (Nghị quyết 202/2025/QH15)
 export const VIETNAM_PROVINCES_34 = [
-  'Hà Nội',
-  'Hồ Chí Minh',
-  'Hải Phòng',
-  'Đà Nẵng',
-  'Cần Thơ',
-  'Huế',
-  'An Giang',
-  'Bắc Ninh',
-  'Cà Mau',
-  'Cao Bằng',
-  'Điện Biên',
-  'Đắk Lắk',
-  'Đồng Nai',
-  'Đồng Tháp',
-  'Gia Lai',
-  'Hà Tĩnh',
-  'Hưng Yên',
-  'Khánh Hòa',
-  'Lai Châu',
-  'Lạng Sơn',
-  'Lào Cai',
-  'Lâm Đồng',
-  'Nghệ An',
-  'Ninh Bình',
-  'Phú Thọ',
-  'Quảng Ngãi',
-  'Quảng Ninh',
-  'Quảng Trị',
-  'Sơn La',
-  'Tây Ninh',
-  'Thái Nguyên',
-  'Thanh Hóa',
-  'Tuyên Quang',
-  'Vĩnh Long'
+  'Hà Nội', 'Hồ Chí Minh', 'Hải Phòng', 'Đà Nẵng', 'Cần Thơ', 'Huế',
+  'An Giang', 'Bắc Ninh', 'Cà Mau', 'Cao Bằng', 'Điện Biên', 'Đắk Lắk',
+  'Đồng Nai', 'Đồng Tháp', 'Gia Lai', 'Hà Tĩnh', 'Hưng Yên', 'Khánh Hòa',
+  'Lai Châu', 'Lạng Sơn', 'Lào Cai', 'Lâm Đồng', 'Nghệ An', 'Ninh Bình',
+  'Phú Thọ', 'Quảng Ngãi', 'Quảng Ninh', 'Quảng Trị', 'Sơn La', 'Tây Ninh',
+  'Thái Nguyên', 'Thanh Hóa', 'Tuyên Quang', 'Vĩnh Long'
 ]
 
-const FALLBACK_DRAFT_ORDER: OrderDetail = {
-  id: 101,
-  order_code: 'ORD-FB-20261019-9988',
-  status: 'draft',
-  total_amount: 250000,
-  shipping_name: 'Nguyễn Văn An',
-  shipping_phone: '0905111222',
-  shipping_address: '45 Lê Duẩn, Hải Châu',
-  shipping_city: 'Đà Nẵng',
-  source_channel: 'facebook',
-  note: 'Đơn nháp sinh tự động từ tin nhắn chat (Độ tin cậy: 95%)',
-  created_at: new Date(Date.now() - 5 * 60000).toISOString(),
-  items: [
-    {
-      id: 1,
-      sku: 'POLO-BLK-L',
-      name: 'Áo Polo Cotton Nam Classic - Đen / Size L',
-      quantity: 1,
-      unit_price: 250000,
-      total_price: 250000
-    }
-  ]
-}
-
-export default function OrderPanel({ customerId, activeConversation, onOrderConfirmed }: Props) {
+export default function OrderPanel({ customerId, activeConversation, onOrderStatusChange }: Props) {
   const [order, setOrder] = useState<OrderDetail | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [confirming, setConfirming] = useState<boolean>(false)
+  const [cancelling, setCancelling] = useState<boolean>(false)
+  const [cancelDialogOpen, setCancelDialogOpen] = useState<boolean>(false)
+  const [retryingSync, setRetryingSync] = useState<boolean>(false)
+  const [copiedTracking, setCopiedTracking] = useState<boolean>(false)
   const [successToast, setSuccessToast] = useState<string | null>(null)
+  const [warningToast, setWarningToast] = useState<string | null>(null)
 
-  // State cho các trường thông tin có thể chỉnh sửa trực tiếp (Human-In-The-Loop)
+  const [skuOptions, setSkuOptions] = useState<CatalogSkuOption[]>(() =>
+    mergeLiveCatalog(loadCachedCatalog())
+  )
+
+  const refreshCatalog = () => {
+    fetch('/api/orders/catalog')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          const merged = mergeLiveCatalog(json.data)
+          setSkuOptions(merged)
+          saveCachedCatalog(merged)
+        }
+      })
+      .catch(() => {
+        // Giữ nguyên đủ 290 SKU đã nạp
+      })
+  }
+
+  useEffect(() => {
+    refreshCatalog()
+  }, [])
+
   const [shippingName, setShippingName] = useState<string>('')
   const [shippingPhone, setShippingPhone] = useState<string>('')
   const [shippingAddress, setShippingAddress] = useState<string>('')
@@ -122,13 +154,11 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
   const isModifiedRef = useRef<boolean>(false)
   const lastTargetKeyRef = useRef<string>('')
 
-  // Đánh dấu người dùng đã chỉnh sửa thủ công (Human-in-the-loop)
   const markAsModified = () => {
     setIsModified(true)
     isModifiedRef.current = true
   }
 
-  // Đồng bộ dữ liệu khi tải đơn hàng từ server
   const syncFormWithOrder = (data: OrderDetail) => {
     setOrder(data)
     setShippingName(data.shipping_name || '')
@@ -137,23 +167,25 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
     setShippingCity(data.shipping_city || '')
     setNote(data.note || '')
 
-    const orderItems: OrderItem[] = (data.items && data.items.length > 0)
-      ? data.items.map((it) => ({
-          ...it,
-          name: it.name || it.product_name || 'Áo Polo Cotton Nam Classic',
-          unit_price: Number(it.unit_price || it.price || 250000),
-          quantity: it.quantity || 1
-        }))
-      : [
-          {
-            id: 1,
-            sku: 'POLO-BLK-L',
-            name: 'Áo Polo Cotton Nam Classic - Đen / Size L',
-            quantity: 1,
-            unit_price: 250000,
-            total_price: 250000
-          }
-        ]
+    const defaultSku = FULL_CATALOG_SKUS.find((s) => s.sku === 'AW-HOOD-WWLH-L') || FULL_CATALOG_SKUS[0]
+    const orderItems: OrderItem[] =
+      data.items && data.items.length > 0
+        ? data.items.map((it) => ({
+            ...it,
+            name: it.name || it.product_name || defaultSku.name,
+            unit_price: Number(it.unit_price || it.price || defaultSku.price),
+            quantity: it.quantity || 1
+          }))
+        : [
+            {
+              id: 1,
+              sku: defaultSku.sku,
+              name: defaultSku.name,
+              quantity: 1,
+              unit_price: defaultSku.price,
+              total_price: defaultSku.price
+            }
+          ]
     setItems(orderItems)
     setIsModified(false)
     isModifiedRef.current = false
@@ -164,28 +196,37 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
       setOrder(null)
       return
     }
-    // Nếu đang polling ngầm (silent) và người dùng ĐANG sửa (isModifiedRef.current === true),
-    // TUYỆT ĐỐI KHÔNG ghi đè dữ liệu lên form để bảo toàn nội dung người dùng đang nhập
     if (silent && isModifiedRef.current) {
       return
     }
 
-    if (!silent) setLoading(true)
+    const channel = activeConversation?.channel || ''
+    if (!silent) {
+      const cached = loadCachedOrder(customerId, channel)
+      if (cached) {
+        syncFormWithOrder(cached)
+      } else {
+        setLoading(true)
+      }
+    }
+
     try {
-      const res = await fetch(`/api/orders/draft/${customerId}`)
+      const channelParam = channel ? `?channel=${encodeURIComponent(channel)}` : ''
+      const res = await fetch(`/api/orders/draft/${customerId}${channelParam}`)
       const json = await res.json()
       if (json.success && json.data) {
+        saveCachedOrder(customerId, channel, json.data)
         if (!isModifiedRef.current || !silent) {
           syncFormWithOrder(json.data)
         }
-      } else {
-        if (customerId === 1 && !silent) {
-          syncFormWithOrder(FALLBACK_DRAFT_ORDER)
-        }
+      } else if (!silent) {
+        setOrder(null)
+        saveCachedOrder(customerId, channel, null)
       }
     } catch {
-      if (customerId === 1 && !silent) {
-        syncFormWithOrder(FALLBACK_DRAFT_ORDER)
+      if (!silent) {
+        const cached = loadCachedOrder(customerId, channel)
+        if (cached) syncFormWithOrder(cached)
       }
     } finally {
       if (!silent) setLoading(false)
@@ -193,33 +234,32 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
   }
 
   useEffect(() => {
-    const targetKey = `${customerId}_${activeConversation?.order_id || ''}`
+    const targetKey = `${customerId}_${activeConversation?.channel || ''}_${activeConversation?.order_id || ''}`
     const isNewTarget = lastTargetKeyRef.current !== targetKey
 
     if (isNewTarget) {
       lastTargetKeyRef.current = targetKey
       setSuccessToast(null)
+      setWarningToast(null)
+      setCancelDialogOpen(false)
       setIsModified(false)
       isModifiedRef.current = false
       fetchDraftOrder(false)
     }
 
-    // Tự động kiểm tra và cập nhật Đơn nháp mới bóc tách mỗi 3 giây
     const interval = setInterval(() => {
       fetchDraftOrder(true)
     }, 3000)
 
     return () => clearInterval(interval)
-  }, [customerId, activeConversation?.order_id])
+  }, [customerId, activeConversation?.channel, activeConversation?.order_id])
 
-  // Tính tổng tiền tự động theo số lượng các món hàng
   const subtotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.unit_price) * Number(item.quantity)), 0)
+    return items.reduce((sum, item) => sum + Number(item.unit_price) * Number(item.quantity), 0)
   }, [items])
 
   const totalCod = subtotal + shippingFee
 
-  // Tăng/giảm số lượng
   const updateQuantity = (index: number, delta: number) => {
     setItems((prev) => {
       const next = [...prev]
@@ -231,9 +271,8 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
     markAsModified()
   }
 
-  // Thay đổi SKU / phân loại
   const handleSkuChange = (index: number, newSku: string) => {
-    const selected = SKU_OPTIONS.find((s) => s.sku === newSku)
+    const selected = skuOptions.find((s) => s.sku === newSku)
     setItems((prev) => {
       const next = [...prev]
       if (selected) {
@@ -252,11 +291,44 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
     markAsModified()
   }
 
-  // Xác nhận chốt đơn & lưu thông tin chỉnh sửa lên server
+  const handleAddItem = () => {
+    const usedSkus = new Set(items.map((it) => it.sku))
+    const nextOption = skuOptions.find((opt) => !usedSkus.has(opt.sku)) || skuOptions[0]
+    if (!nextOption) return
+
+    setItems((prev) => [
+      ...prev,
+      {
+        sku: nextOption.sku,
+        name: nextOption.name,
+        quantity: 1,
+        unit_price: nextOption.price,
+        total_price: nextOption.price
+      }
+    ])
+    markAsModified()
+  }
+
+  const handleRemoveItem = (index: number) => {
+    setItems((prev) => {
+      if (prev.length <= 1) return prev
+      return prev.filter((_, i) => i !== index)
+    })
+    markAsModified()
+  }
+
+  const handleCopyTracking = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {})
+    setCopiedTracking(true)
+    setTimeout(() => setCopiedTracking(false), 1800)
+  }
+
   const handleConfirmOrder = async () => {
-    if (!order) return
+    if (!order || confirming) return
     setConfirming(true)
     setSuccessToast(null)
+    setWarningToast(null)
+    setCancelDialogOpen(false)
 
     const payload = {
       shipping_name: shippingName,
@@ -280,49 +352,113 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
         body: JSON.stringify(payload)
       })
       const data = await res.json()
-      if (data.success || res.ok) {
-        setOrder({
-          ...order,
-          ...payload,
-          status: 'processing'
-        })
+
+      if (data.success && data.data) {
+        const updatedOrder: OrderDetail = { ...order, ...payload, ...data.data }
+        setOrder(updatedOrder)
+        if (customerId) saveCachedOrder(customerId, activeConversation?.channel || '', updatedOrder)
         setIsModified(false)
         isModifiedRef.current = false
-        setSuccessToast('🎉 Xác nhận chốt đơn thành công! Trạng thái: PROCESSING (Sẵn sàng xuất kho)')
-        if (onOrderConfirmed) onOrderConfirmed()
+
+        if (data.vietship_synced) {
+          const trackMsg = updatedOrder.tracking_code ? ` • Vận đơn: ${updatedOrder.tracking_code}` : ''
+          const notifyMsg = data.customer_notified ? ' • Đã tự nhắn báo khách' : ''
+          setSuccessToast(`Chốt & đẩy VietShip thành công${trackMsg}${notifyMsg}`)
+        } else {
+          setSuccessToast(`Đã chốt đơn ${updatedOrder.order_code} sang PROCESSING`)
+          setWarningToast(
+            `VietShip (Port 8001) chưa phản hồi: ${data.vietship_error || 'vui lòng bật dịch vụ VietShip Mock và bấm Đẩy lại VietShip.'}`
+          )
+        }
+        refreshCatalog()
+        if (onOrderStatusChange) {
+          onOrderStatusChange(data.vietship_synced ? 'pushed_to_vietship' : 'processing')
+        }
+      } else if (data.already_processed) {
+        setWarningToast(data.error || 'Đơn hàng này đã được chốt trước đó.')
+        fetchDraftOrder(false)
       } else {
-        // Fallback demo
-        setOrder({ ...order, ...payload, status: 'processing' })
-        setIsModified(false)
-        isModifiedRef.current = false
-        setSuccessToast('🎉 Xác nhận chốt đơn thành công! Trạng thái: PROCESSING')
-        if (onOrderConfirmed) onOrderConfirmed()
+        setWarningToast(data.error || 'Không thể chốt đơn hàng. Vui lòng thử lại.')
       }
     } catch {
-      // Mock fallback success cho môi trường demo
-      setOrder({ ...order, ...payload, status: 'processing' })
-      setIsModified(false)
-      isModifiedRef.current = false
-      setSuccessToast('🎉 Xác nhận chốt đơn thành công! Trạng thái: PROCESSING')
-      if (onOrderConfirmed) onOrderConfirmed()
+      setWarningToast('Mất kết nối tới Backend BFF (Port 4000). Vui lòng kiểm tra server.')
     } finally {
       setConfirming(false)
     }
   }
 
-  // Khách chưa có hồ sơ hoặc chưa có SĐT
+  const handleCancelOrder = async () => {
+    if (!order || cancelling) return
+    setCancelling(true)
+    setSuccessToast(null)
+    setWarningToast(null)
+
+    try {
+      const res = await fetch(`/api/orders/${order.id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Khách đổi ý / nhân viên hủy đơn nháp' })
+      })
+      const data = await res.json()
+      if (data.success) {
+        setCancelDialogOpen(false)
+        setIsModified(false)
+        isModifiedRef.current = false
+        setOrder(null)
+        if (customerId) saveCachedOrder(customerId, activeConversation?.channel || '', null)
+        refreshCatalog()
+        if (onOrderStatusChange) onOrderStatusChange(null)
+      } else {
+        setWarningToast(data.error || 'Không thể hủy đơn hàng này.')
+      }
+    } catch {
+      setWarningToast('Không thể kết nối Backend để hủy đơn.')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  const handleRetryPushVietship = async () => {
+    if (!order || retryingSync) return
+    setRetryingSync(true)
+    setWarningToast(null)
+    setSuccessToast(null)
+    try {
+      const res = await fetch(`/api/orders/${order.id}/push-vietship`, { method: 'POST' })
+      const data = await res.json()
+      if (data.success && data.data) {
+        const updated = { ...order, ...data.data }
+        setOrder(updated)
+        if (customerId) saveCachedOrder(customerId, activeConversation?.channel || '', updated)
+        const notifyMsg = data.customer_notified ? ' • Đã tự nhắn mã vận đơn về máy khách' : ''
+        setSuccessToast(`Đã đẩy VietShip thành công (${data.data.tracking_code || data.data.vietship_order_id})${notifyMsg}`)
+        refreshCatalog()
+        if (onOrderStatusChange) onOrderStatusChange('pushed_to_vietship')
+      } else {
+        setWarningToast(`Chưa đẩy được sang VietShip: ${data.vietship_error || data.error || 'Hãy bật dịch vụ VietShip Mock (Port 8001)'}`)
+      }
+    } catch {
+      setWarningToast('Không kết nối được Backend để đẩy lại VietShip.')
+    } finally {
+      setRetryingSync(false)
+    }
+  }
+
   if (!customerId) {
     return (
-      <div className="flex flex-col items-center justify-center h-full bg-[#111625] text-slate-400 p-6 text-center">
-        <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-xl mb-3 shadow-inner">
-          📋
+      <div className="flex flex-col items-center justify-center h-full bg-card text-zinc-400 p-6 text-center">
+        <div className="w-11 h-11 rounded-xl bg-[#17191D] border border-white/[0.08] flex items-center justify-center mb-3">
+          <ClipboardList className="w-5 h-5 text-zinc-500" strokeWidth={1.5} />
         </div>
-        <h3 className="text-sm font-semibold text-slate-200 mb-1">Chưa có thông tin đơn hàng</h3>
-        <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-          Khách hàng <span className="text-indigo-300 font-medium">{activeConversation?.customer_name || 'này'}</span> chưa để lại Số điện thoại.
+        <h3 className="text-sm font-medium text-zinc-200 mb-1">Chưa có thông tin đơn hàng</h3>
+        <p className="text-xs text-zinc-400 max-w-xs leading-relaxed">
+          Khách hàng <span className="text-zinc-100 font-medium">{activeConversation?.customer_name || 'này'}</span> chưa để lại Số điện thoại.
         </p>
-        <div className="mt-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] text-left">
-          💡 <strong>Quy tắc nghiệp vụ:</strong> Hãy nhắn tin xin Số điện thoại ở Cột 2. Khi khách gửi SĐT, Worker sẽ tự động bóc tách và sinh Đơn nháp ngay tại đây!
+        <div className="mt-4 p-3 rounded-lg bg-[#17191D] border border-white/[0.08] text-zinc-400 text-[11px] text-left flex items-start gap-2">
+          <Info className="w-3.5 h-3.5 text-[#38C6DF] shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>
+            <strong className="text-zinc-200 font-medium">Quy tắc nghiệp vụ:</strong> Nhắn tin xin Số điện thoại ở khung chat. Khi khách gửi SĐT, Worker sẽ tự động bóc tách và sinh Đơn nháp tại đây.
+          </span>
         </div>
       </div>
     )
@@ -330,16 +466,25 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full bg-[#111625] text-xs text-slate-500 animate-pulse">
-        Đang tải phiếu đơn hàng...
+      <div className="p-3.5 space-y-3 bg-card h-full">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-5 w-20" />
+        </div>
+        <Separator />
+        <Skeleton className="h-44 w-full rounded-lg" />
+        <Skeleton className="h-36 w-full rounded-lg" />
+        <Skeleton className="h-20 w-full rounded-lg" />
       </div>
     )
   }
 
   if (!order) {
     return (
-      <div className="flex flex-col items-center justify-center h-full bg-[#111625] text-slate-500 p-6 text-center">
-        <span className="text-3xl mb-2">🔍</span>
+      <div className="flex flex-col items-center justify-center h-full bg-card text-zinc-500 p-6 text-center gap-2.5">
+        <div className="w-10 h-10 rounded-xl bg-[#17191D] border border-white/[0.08] flex items-center justify-center">
+          <Search className="w-4 h-4 text-zinc-500" strokeWidth={1.5} />
+        </div>
         <p className="text-xs">Không tìm thấy đơn nháp nào cho khách hàng này.</p>
       </div>
     )
@@ -347,242 +492,329 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
 
   const isDraft = order.status === 'draft'
   const isProcessing = order.status === 'processing'
+  const isPushedVietship = order.status === 'pushed_to_vietship'
+  const sourceChannel = order?.source_channel || activeConversation?.channel
 
   return (
-    <div className="flex flex-col h-full bg-[#111625] text-slate-200 overflow-y-auto">
+    <div className="flex flex-col h-full bg-card text-foreground overflow-y-auto">
       {/* Header Cột 3 */}
-      <div className="p-3 border-b border-slate-800/80 bg-[#161c30] sticky top-0 z-10 backdrop-blur">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-base">📋</span>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  Phiếu Đơn Hàng
+      <div className="px-3.5 py-3 border-b border-white/[0.08] bg-card sticky top-0 z-10">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <ClipboardList className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.75} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
+                  PHIẾU ĐƠN HÀNG
                 </h2>
-                {isDraft && (
-                  <span className="text-[10px] text-amber-400 font-normal">
-                    (Có thể chỉnh sửa)
-                  </span>
-                )}
                 {isModified && (
-                  <span className="text-[10px] text-cyan-400 font-medium px-1.5 py-0.2 rounded bg-cyan-950/60 border border-cyan-500/40 animate-pulse">
-                    ✏️ Đang sửa
-                  </span>
+                  <Badge variant="teal" className="font-sans px-1.5 py-0 text-[10px]">
+                    <Pencil className="w-2.5 h-2.5" strokeWidth={2} />
+                    Đang sửa
+                  </Badge>
                 )}
               </div>
-              <p className="text-[10px] text-slate-400 font-mono">{order.order_code}</p>
+              <p className="font-mono text-[10.5px] text-zinc-500 truncate mt-0.5">{order.order_code}</p>
             </div>
           </div>
 
-          {/* Badge trạng thái */}
           {isDraft ? (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
-              ĐƠN NHÁP (DRAFT)
-            </span>
+            <Badge variant="amber" className="uppercase tracking-wider shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+              ĐƠN NHÁP
+            </Badge>
+          ) : isPushedVietship ? (
+            <Badge variant="emerald" className="uppercase tracking-wider shrink-0">
+              <Truck className="w-3 h-3" strokeWidth={1.75} />
+              VIETSHIP
+            </Badge>
           ) : isProcessing ? (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-              <span>✅</span> PROCESSING
-            </span>
+            <Badge variant="teal" className="uppercase tracking-wider shrink-0">
+              <CheckCircle2 className="w-3 h-3" strokeWidth={1.75} />
+              PROCESSING
+            </Badge>
           ) : (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-700 text-slate-300">
-              {order.status.toUpperCase()}
-            </span>
+            <Badge variant="secondary" className="uppercase shrink-0">
+              {order.status}
+            </Badge>
           )}
         </div>
       </div>
 
-      {/* Thông báo chốt đơn thành công */}
+      {/* Thông báo trạng thái hành động */}
       {successToast && (
-        <div className="m-3 p-2.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
-          <span>🎉</span>
+        <div className="mx-3 mt-3 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
           <span>{successToast}</span>
+        </div>
+      )}
+      {warningToast && (
+        <div className="mx-3 mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>{warningToast}</span>
+        </div>
+      )}
+
+      {/* Khối Mã đơn VietShip & Mã vận đơn VNPOST_... kèm nút Copy */}
+      {(order.vietship_order_id || order.tracking_code) && (
+        <div className="mx-3 mt-3 p-3 rounded-lg bg-[#0E1916] border border-emerald-500/25 space-y-1.5 text-xs">
+          <div className="flex items-center justify-between font-mono text-[10px] text-emerald-300 uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1.5">
+              <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
+              ĐỒNG BỘ VIETSHIP
+            </span>
+            <span className="text-emerald-200">{order.vietship_order_id}</span>
+          </div>
+          {order.tracking_code && (
+            <div className="flex items-center justify-between pt-1.5 border-t border-emerald-500/15 gap-2">
+              <span className="text-[11px] text-zinc-400">Mã vận đơn:</span>
+              <div className="flex items-center gap-1">
+                <span className="font-mono font-semibold text-zinc-100 bg-[#17191D] border border-white/[0.12] px-2 py-0.5 rounded text-[11px]">
+                  {order.tracking_code}
+                </span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => handleCopyTracking(order.tracking_code!)}
+                      aria-label="Sao chép mã vận đơn"
+                    >
+                      {copiedTracking ? (
+                        <Check className="w-3 h-3 text-emerald-400" strokeWidth={2} />
+                      ) : (
+                        <Copy className="w-3 h-3" strokeWidth={1.75} />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{copiedTracking ? 'Đã sao chép' : 'Sao chép mã vận đơn'}</TooltipContent>
+                </Tooltip>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Nội dung chi tiết phiếu & Form chỉnh sửa */}
       <div className="p-3 space-y-3 flex-1">
-        {/* Khối 1: Form Thông tin người nhận & Địa chỉ giao hàng (Cho phép sửa trực tiếp) */}
-        <div className="bg-[#0e1322] rounded-xl p-3 border border-slate-800/80 space-y-2.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold uppercase tracking-wider border-b border-slate-800/60 pb-1.5">
-            <div className="flex items-center gap-1 text-slate-300">
-              <span>✏️</span>
-              <span>Thông tin giao hàng</span>
+        {/* Khối 1: Thông tin giao hàng */}
+        <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+              <MapPin className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
+              <span>THÔNG TIN GIAO HÀNG</span>
             </div>
-            <span className="text-[10px] bg-blue-500/10 text-blue-400 px-1.5 py-0.5 rounded font-normal">
-              Facebook
-            </span>
+            <Badge variant="secondary" className="uppercase tracking-wider">
+              {sourceChannel === 'zalo'
+                ? 'Zalo'
+                : sourceChannel === 'landing_page'
+                ? 'Landing'
+                : 'Facebook'}
+            </Badge>
           </div>
 
           <div className="space-y-2 text-xs">
-            {/* Họ tên */}
             <div>
-              <label className="block text-[10px] text-slate-400 mb-0.5 font-medium">
-                Họ tên người nhận:
+              <label className="block text-[10.5px] text-zinc-400 mb-1">
+                Họ tên người nhận
               </label>
-              <input
+              <Input
                 type="text"
                 value={shippingName}
                 disabled={!isDraft}
-                onChange={(e) => { setShippingName(e.target.value); markAsModified(); }}
+                onChange={(e) => {
+                  setShippingName(e.target.value)
+                  markAsModified()
+                }}
                 placeholder="Nhập họ tên người nhận..."
-                className="w-full bg-[#141a2c] border border-slate-700/70 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none transition disabled:opacity-75 disabled:cursor-not-allowed"
               />
             </div>
 
-            {/* Số điện thoại */}
             <div>
-              <label className="block text-[10px] text-slate-400 mb-0.5 font-medium">
-                Số điện thoại nhận hàng:
+              <label className="block text-[10.5px] text-zinc-400 mb-1">
+                Số điện thoại nhận hàng
               </label>
-              <input
+              <Input
                 type="text"
                 value={shippingPhone}
                 disabled={!isDraft}
-                onChange={(e) => { setShippingPhone(e.target.value); markAsModified(); }}
+                onChange={(e) => {
+                  setShippingPhone(e.target.value)
+                  markAsModified()
+                }}
                 placeholder="Nhập SĐT nhận hàng (10 số)..."
-                className="w-full bg-[#141a2c] border border-slate-700/70 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-indigo-300 placeholder-slate-500 outline-none transition disabled:opacity-75 disabled:cursor-not-allowed"
+                className="font-mono font-semibold text-[#38C6DF]"
               />
             </div>
 
-            {/* Địa chỉ giao hàng */}
             <div>
-              <label className="block text-[10px] text-slate-400 mb-0.5 font-medium">
-                Địa chỉ chi tiết (Số nhà, đường, phường/xã):
+              <label className="block text-[10.5px] text-zinc-400 mb-1">
+                Địa chỉ chi tiết
               </label>
-              <textarea
+              <Textarea
                 rows={2}
                 value={shippingAddress}
                 disabled={!isDraft}
-                onChange={(e) => { setShippingAddress(e.target.value); markAsModified(); }}
-                placeholder="Ví dụ: 45 Lê Duẩn, P. Hải Châu 1..."
-                className="w-full bg-[#141a2c] border border-slate-700/70 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none transition resize-none disabled:opacity-75 disabled:cursor-not-allowed"
+                onChange={(e) => {
+                  setShippingAddress(e.target.value)
+                  markAsModified()
+                }}
+                placeholder="Số nhà, đường, phường/xã..."
+                className="resize-none"
               />
             </div>
 
-            {/* Tỉnh / Thành phố: Dropdown fixed size 34 tỉnh thành sau sáp nhập */}
             <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <label className="block text-[10px] text-slate-400 font-medium">
-                  Tỉnh / Thành phố (34 tỉnh thành sau sáp nhập):
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[10.5px] text-zinc-400">
+                  Tỉnh / Thành phố
                 </label>
                 {shippingCity && shippingCity !== 'Chưa rõ' && (
-                  <span className="text-[9px] text-emerald-400 font-medium flex items-center gap-0.5">
-                    <span>✓</span> Đã nhận diện
+                  <span className="font-mono text-[9.5px] text-emerald-400">
+                    Đã nhận diện
                   </span>
                 )}
               </div>
-              <select
-                value={shippingCity || ''}
+              <Select
+                value={shippingCity || undefined}
                 disabled={!isDraft}
-                onChange={(e) => {
-                  setShippingCity(e.target.value)
+                onValueChange={(val) => {
+                  setShippingCity(val)
                   markAsModified()
                 }}
-                className="w-full bg-[#141a2c] border border-slate-700/70 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 outline-none transition cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
               >
-                <option value="" disabled className="bg-[#0e1322] text-slate-500">
-                  -- Chọn Tỉnh / Thành phố --
-                </option>
-                {shippingCity && !VIETNAM_PROVINCES_34.includes(shippingCity) && (
-                  <option value={shippingCity} className="bg-[#0e1322] text-amber-300">
-                    {shippingCity} (Chưa chuẩn hóa)
-                  </option>
-                )}
-                {VIETNAM_PROVINCES_34.map((prov) => (
-                  <option key={prov} value={prov} className="bg-[#0e1322] text-slate-200">
-                    {prov}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger>
+                  <SelectValue placeholder="-- Chọn Tỉnh / Thành phố --" />
+                </SelectTrigger>
+                <SelectContent>
+                  {shippingCity && !VIETNAM_PROVINCES_34.includes(shippingCity) && (
+                    <SelectItem value={shippingCity}>
+                      {shippingCity} (Chưa chuẩn hóa)
+                    </SelectItem>
+                  )}
+                  {VIETNAM_PROVINCES_34.map((prov) => (
+                    <SelectItem key={prov} value={prov}>
+                      {prov}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
         </div>
 
-        {/* Khối 2: Danh sách mặt hàng & Tăng giảm số lượng, chọn SKU */}
-        <div className="bg-[#0e1322] rounded-xl p-3 border border-slate-800/80 space-y-2.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold uppercase tracking-wider border-b border-slate-800/60 pb-1.5">
-            <div className="flex items-center gap-1 text-slate-300">
-              <span>🛍️</span>
-              <span>Mặt hàng bóc tách ({items.length})</span>
+        {/* Khối 2: Danh sách mặt hàng & Nút (+) thêm mặt hàng ở góc phải trên */}
+        <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+              <ShoppingBag className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
+              <span>MẶT HÀNG ({items.length})</span>
             </div>
             {isDraft && (
-              <span className="text-[10px] text-indigo-400 font-normal">
-                Điều chỉnh SKU & SL
-              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={handleAddItem}
+                    aria-label="Thêm mặt hàng mới"
+                    className="font-mono text-[10px] hover:bg-primary hover:border-primary hover:text-white"
+                  >
+                    <Plus className="w-3 h-3" strokeWidth={2.2} />
+                    <span>Thêm</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Thêm 1 dòng sản phẩm mới vào đơn</TooltipContent>
+              </Tooltip>
             )}
           </div>
 
-          <div className="space-y-2.5 pt-0.5">
+          <div className="space-y-2">
             {items.map((item, idx) => (
               <div
-                key={item.id || idx}
-                className="p-2.5 rounded-lg bg-[#141a2c] border border-slate-800/80 space-y-2"
+                key={`${item.id ?? 'new'}-${idx}`}
+                className="p-2.5 rounded-md bg-[#14161A] border border-white/[0.08] space-y-2"
               >
-                {/* Chọn phân loại / SKU */}
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1 font-medium">
-                    Mã SKU & Phân loại:
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[10px] text-zinc-400">
+                      Mã SKU & Phân loại {items.length > 1 ? `#${idx + 1}` : ''}
+                    </label>
+                    {isDraft && items.length > 1 && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => handleRemoveItem(idx)}
+                            aria-label={`Xóa mặt hàng ${idx + 1}`}
+                            className="h-5 w-5 text-zinc-500 hover:text-red-400 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3 h-3" strokeWidth={1.75} />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Xóa mặt hàng này</TooltipContent>
+                      </Tooltip>
+                    )}
+                  </div>
                   {isDraft ? (
-                    <select
+                    <SkuCombobox
                       value={item.sku}
-                      onChange={(e) => handleSkuChange(idx, e.target.value)}
-                      className="w-full bg-[#0e1322] border border-slate-700/80 rounded px-2 py-1 text-xs text-indigo-300 font-mono outline-none focus:border-indigo-500 cursor-pointer"
-                    >
-                      {SKU_OPTIONS.map((opt) => (
-                        <option key={opt.sku} value={opt.sku} className="bg-[#0e1322] text-slate-200">
-                          {opt.sku} - {opt.name}
-                        </option>
-                      ))}
-                      {!SKU_OPTIONS.some((opt) => opt.sku === item.sku) && (
-                        <option value={item.sku} className="bg-[#0e1322] text-slate-200">
-                          {item.sku} - {item.name}
-                        </option>
-                      )}
-                    </select>
+                      currentName={item.name}
+                      options={skuOptions}
+                      onChange={(newSku) => handleSkuChange(idx, newSku)}
+                      onOpen={refreshCatalog}
+                    />
                   ) : (
-                    <p className="text-xs font-semibold text-slate-200">{item.name}</p>
+                    <div>
+                      <p className="font-mono text-[11px] text-[#38C6DF]">{item.sku}</p>
+                      <p className="text-xs font-medium text-zinc-200">{item.name}</p>
+                    </div>
                   )}
                 </div>
 
-                {/* Số lượng và đơn giá */}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-800/60">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-slate-400">Số lượng:</span>
+                <div className="flex items-center justify-between pt-2 border-t border-white/[0.07]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] text-zinc-400">SL:</span>
                     {isDraft ? (
-                      <div className="flex items-center border border-slate-700 rounded bg-[#0e1322]">
+                      <div className="flex items-center border border-white/[0.10] rounded-md bg-[#0D0E11] overflow-hidden">
                         <button
                           type="button"
                           onClick={() => updateQuantity(idx, -1)}
                           disabled={item.quantity <= 1}
-                          className="px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="p-1.5 text-zinc-300 hover:bg-[#1E2127] disabled:opacity-30 cursor-pointer transition-colors"
+                          aria-label="Giảm số lượng"
                         >
-                          -
+                          <Minus className="w-3 h-3" strokeWidth={2} />
                         </button>
-                        <span className="px-2.5 py-0.5 text-xs font-bold text-slate-100 min-w-[20px] text-center">
+                        <span className="px-2.5 font-mono text-xs font-semibold text-zinc-100 min-w-[26px] text-center tabular-nums">
                           {item.quantity}
                         </span>
                         <button
                           type="button"
                           onClick={() => updateQuantity(idx, 1)}
-                          className="px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                          className="p-1.5 text-zinc-300 hover:bg-[#1E2127] cursor-pointer transition-colors"
+                          aria-label="Tăng số lượng"
                         >
-                          +
+                          <Plus className="w-3 h-3" strokeWidth={2} />
                         </button>
                       </div>
                     ) : (
-                      <span className="font-bold text-slate-200 text-xs">x{item.quantity}</span>
+                      <span className="font-mono font-semibold text-zinc-200 text-xs tabular-nums">
+                        x{item.quantity}
+                      </span>
                     )}
                   </div>
 
-                  <div className="text-right">
-                    <p className="text-xs font-bold text-slate-100">
+                  <div className="text-right tabular-nums">
+                    <p className="font-mono text-xs font-semibold text-zinc-100">
                       {(Number(item.unit_price) * Number(item.quantity)).toLocaleString('vi-VN')} đ
                     </p>
-                    <p className="text-[10px] text-slate-400">
-                      ({Number(item.unit_price).toLocaleString('vi-VN')} đ/cái)
+                    <p className="font-mono text-[10px] text-zinc-500">
+                      {Number(item.unit_price).toLocaleString('vi-VN')} đ/cái
                     </p>
                   </div>
                 </div>
@@ -590,80 +822,173 @@ export default function OrderPanel({ customerId, activeConversation, onOrderConf
             ))}
           </div>
 
-          {/* Ghi chú bóc tách / nhân viên */}
           <div>
-            <label className="block text-[10px] text-slate-400 mb-1 font-medium">
-              Ghi chú đơn hàng:
+            <label className="block text-[10.5px] text-zinc-400 mb-1">
+              Ghi chú đơn hàng
             </label>
-            <input
+            <Input
               type="text"
               value={note}
               disabled={!isDraft}
-              onChange={(e) => { setNote(e.target.value); markAsModified(); }}
-              placeholder="Ghi chú thêm (ví dụ: giao ngoài giờ, đóng gói cẩn thận)..."
-              className="w-full bg-[#141a2c] border border-slate-700/70 focus:border-indigo-500 rounded px-2.5 py-1.5 text-xs text-slate-300 placeholder-slate-500 outline-none transition disabled:opacity-75"
+              onChange={(e) => {
+                setNote(e.target.value)
+                markAsModified()
+              }}
+              placeholder="Ghi chú giao hàng..."
             />
           </div>
         </div>
 
-        {/* Khối 3: Tổng cộng thanh toán COD */}
-        <div className="bg-[#0e1322] rounded-xl p-3 border border-slate-800/80 space-y-1.5 text-xs">
-          <div className="flex justify-between text-slate-400">
-            <span>Tiền hàng ({items.reduce((acc, it) => acc + it.quantity, 0)} món):</span>
-            <span className="text-slate-200 font-medium">
+        {/* Khối 3: Tổng thanh toán COD */}
+        <div className="bg-[#0D0E11] rounded-lg p-3 border border-white/[0.08] space-y-1.5 text-xs">
+          <div className="flex justify-between text-zinc-400">
+            <span>Tiền hàng ({items.reduce((acc, it) => acc + it.quantity, 0)} món)</span>
+            <span className="font-mono text-zinc-200 tabular-nums">
               {subtotal.toLocaleString('vi-VN')} đ
             </span>
           </div>
-          <div className="flex justify-between text-slate-400">
-            <span>Phí vận chuyển:</span>
-            <span className="text-emerald-400 font-medium">Miễn phí (0 đ)</span>
+          <div className="flex justify-between text-zinc-400">
+            <span>Phí vận chuyển</span>
+            <span className="font-mono text-emerald-400">0 đ</span>
           </div>
-          <div className="border-t border-slate-800/80 pt-2 flex justify-between items-center">
+          <Separator className="my-1.5" />
+          <div className="flex justify-between items-baseline">
             <div>
-              <span className="font-bold text-slate-200 block">Tổng thu COD:</span>
+              <span className="font-medium text-zinc-200 block">Tổng thu COD</span>
               {isModified && (
-                <span className="text-[10px] text-amber-400 font-normal">
-                  * Đã tính lại theo thay đổi của bạn
+                <span className="text-[10px] text-[#38C6DF]">
+                  Đã cập nhật theo thay đổi
                 </span>
               )}
             </div>
-            <span className="text-base font-extrabold text-amber-400">
+            <span className="font-mono text-base font-bold text-white tabular-nums">
               {totalCod.toLocaleString('vi-VN')} đ
             </span>
           </div>
         </div>
       </div>
 
-      {/* Footer Cột 3: Nút Xác Nhận Chốt Đơn (Task 2.6) */}
-      <div className="p-3 border-t border-slate-800/80 bg-[#161c30] sticky bottom-0">
+      {/* Footer Cột 3 */}
+      <div className="p-3 border-t border-white/[0.08] bg-card sticky bottom-0 space-y-2">
         {isDraft ? (
-          <button
-            onClick={handleConfirmOrder}
-            disabled={confirming}
-            className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-bold text-xs py-3 px-4 rounded-xl transition shadow-lg flex items-center justify-center gap-2 cursor-pointer shadow-emerald-900/30"
-          >
-            {confirming ? (
-              <span>Đang lưu & chốt đơn...</span>
-            ) : (
-              <>
-                <span className="text-sm">🚀</span>
-                <span>
-                  {isModified ? 'LƯU CHỈNH SỬA & XÁC NHẬN CHỐT ĐƠN' : 'XÁC NHẬN CHỐT ĐƠN (Task 2.6)'}
-                </span>
-              </>
-            )}
-          </button>
+          <>
+            <Button
+              type="button"
+              size="lg"
+              onClick={handleConfirmOrder}
+              disabled={confirming || cancelling}
+              className="w-full tracking-wide"
+            >
+              {confirming ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                  <span>Đang chốt & đẩy VietShip...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                  <span>
+                    {isModified ? 'LƯU & CHỐT ĐƠN → VIETSHIP' : 'XÁC NHẬN CHỐT ĐƠN → VIETSHIP'}
+                  </span>
+                </>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="subtle-destructive"
+              size="sm"
+              onClick={() => setCancelDialogOpen(true)}
+              disabled={confirming}
+              className="w-full"
+            >
+              <XCircle className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>Hủy đơn nháp</span>
+            </Button>
+          </>
+        ) : isPushedVietship ? (
+          <div className="w-full py-2.5 px-3 rounded-lg bg-[#0E1916] border border-emerald-500/25 text-emerald-300 text-xs text-center space-y-1">
+            <div className="font-medium flex items-center justify-center gap-1.5">
+              <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Đã đẩy VietShip ({order.tracking_code || order.order_code})</span>
+            </div>
+            <p className="text-[10.5px] text-zinc-400">
+              Khi khách nhắn mua tiếp, hệ thống sẽ tự tạo đơn nháp mới tại đây.
+            </p>
+          </div>
         ) : isProcessing ? (
-          <div className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold text-center flex items-center justify-center gap-1.5">
-            <span>✅</span>
-            <span>Đơn hàng đã được duyệt & sẵn sàng xuất kho</span>
+          <div className="space-y-2">
+            <div className="w-full py-2 px-3 rounded-lg bg-[#0E8FA6]/10 border border-[#0E8FA6]/30 text-[#38C6DF] text-xs text-center space-y-0.5">
+              <div className="font-medium flex items-center justify-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Đã chốt {order.order_code} (Chưa đồng bộ VietShip)</span>
+              </div>
+              <p className="text-[10.5px] text-zinc-400">
+                Khi khách nhắn mua tiếp, hệ thống sẽ tự tạo đơn nháp mới tại đây.
+              </p>
+            </div>
+            <Button
+              type="button"
+              onClick={handleRetryPushVietship}
+              disabled={retryingSync}
+              className="w-full"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${retryingSync ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+              <span>{retryingSync ? 'Đang đẩy sang VietShip...' : 'Đẩy lại sang VietShip & Báo khách'}</span>
+            </Button>
           </div>
         ) : (
-          <div className="text-center text-xs text-slate-400 py-2">
-            Đơn hàng ở trạng thái: {order.status}
+          <div className="text-center text-xs text-zinc-400 py-2 font-mono">
+            Trạng thái: {order.status}
           </div>
         )}
       </div>
+
+      {/* shadcn Dialog xác nhận hủy đơn nháp */}
+      <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Xác nhận hủy đơn nháp</DialogTitle>
+            <DialogDescription>
+              Đơn hàng sẽ chuyển sang trạng thái <span className="font-mono text-red-300">cancelled</span> và không đẩy sang VietShip.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg bg-[#0D0E11] border border-white/[0.08] p-3 space-y-1 text-xs">
+            <div className="flex justify-between">
+              <span className="text-zinc-400">Mã đơn:</span>
+              <span className="font-mono text-[#38C6DF]">{order.order_code}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-400">Khách hàng:</span>
+              <span className="text-zinc-100 font-medium">{shippingName || '—'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-400">Tổng COD:</span>
+              <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                {totalCod.toLocaleString('vi-VN')} đ
+              </span>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setCancelDialogOpen(false)}
+              disabled={cancelling}
+            >
+              Quay lại
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleCancelOrder}
+              disabled={cancelling}
+            >
+              {cancelling ? 'Đang hủy...' : 'Xác nhận hủy đơn'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

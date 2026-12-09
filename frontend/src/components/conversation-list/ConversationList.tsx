@@ -1,4 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { Search, RefreshCw, X, Phone, ArrowUpRight, Inbox, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { loadCachedConversations, saveCachedConversations } from '@/utils/realtimeCache'
 
 export type ConversationItem = {
   id: number
@@ -13,7 +21,7 @@ export type ConversationItem = {
   last_message_at: string | null
   order_id: number | null
   order_code: string | null
-  order_status: 'draft' | 'processing' | null
+  order_status: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null
   total_amount: string | number | null
 }
 
@@ -22,77 +30,37 @@ type Props = {
   onSelect: (convId: number, customerId: number | null, convData?: ConversationItem) => void
 }
 
-// Dữ liệu mẫu dự phòng (khi Node backend chưa bật hoặc demo offline)
-const FALLBACK_CONVERSATIONS: ConversationItem[] = [
-  {
-    id: 1,
-    channel: 'facebook',
-    channel_conversation_id: 'PSID_99887766',
-    customer_id: 1,
-    customer_name: 'Nguyễn Văn An',
-    customer_avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&h=100&fit=crop&crop=faces',
-    customer_phone: '0905111222',
-    inbox_link: 'https://business.facebook.com/latest/inbox/messenger?selected_item_id=PSID_99887766',
-    last_message: 'Shop ơi ship cho mình 1 áo polo đen size L về 45 Lê Duẩn, Đà Nẵng nhé, sđt 0905111222',
-    last_message_at: new Date(Date.now() - 5 * 60000).toISOString(),
-    order_id: 101,
-    order_code: 'ORD-FB-20261019-9988',
-    order_status: 'draft',
-    total_amount: 250000
-  },
-  {
-    id: 2,
-    channel: 'facebook',
-    channel_conversation_id: 'PSID_11223344',
-    customer_id: 2,
-    customer_name: 'Trần Thu Trang',
-    customer_avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop&crop=faces',
-    customer_phone: '0988776655',
-    inbox_link: 'https://business.facebook.com/latest/inbox/messenger?selected_item_id=PSID_11223344',
-    last_message: 'Em nhận được áo rồi nha shop, vải đẹp lắm ạ!',
-    last_message_at: new Date(Date.now() - 35 * 60000).toISOString(),
-    order_id: 102,
-    order_code: 'ORD-FB-20261019-1122',
-    order_status: 'processing',
-    total_amount: 320000
-  },
-  {
-    id: 3,
-    channel: 'facebook',
-    channel_conversation_id: 'PSID_55667788',
-    customer_id: null,
-    customer_name: 'Lê Hoàng Long',
-    customer_avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&h=100&fit=crop&crop=faces',
-    customer_phone: null,
-    inbox_link: 'https://business.facebook.com/latest/inbox/messenger?selected_item_id=PSID_55667788',
-    last_message: 'Shop ơi mẫu polo trắng còn size XL không?',
-    last_message_at: new Date(Date.now() - 120 * 60000).toISOString(),
-    order_id: null,
-    order_code: null,
-    order_status: null,
-    total_amount: null
-  }
-]
-
 export default function ConversationList({ activeConvId, onSelect }: Props) {
-  const [conversations, setConversations] = useState<ConversationItem[]>([])
+  const [conversations, setConversations] = useState<ConversationItem[]>(() => loadCachedConversations())
   const [loading, setLoading] = useState<boolean>(true)
+  const [isOfflineCache, setIsOfflineCache] = useState<boolean>(false)
   const [filterTab, setFilterTab] = useState<'all' | 'draft' | 'processing' | 'no_order'>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   const fetchConversations = async () => {
     try {
       const res = await fetch('/api/conversations')
       if (res.ok) {
         const json = await res.json()
-        if (json.success && json.data && json.data.length > 0) {
+        if (json.success && Array.isArray(json.data)) {
           setConversations(json.data)
+          saveCachedConversations(json.data)
+          setIsOfflineCache(false)
           return
         }
       }
-      setConversations(FALLBACK_CONVERSATIONS)
+      const cached = loadCachedConversations()
+      if (cached.length > 0) {
+        setConversations(cached)
+        setIsOfflineCache(true)
+      }
     } catch {
-      setConversations(FALLBACK_CONVERSATIONS)
+      const cached = loadCachedConversations()
+      if (cached.length > 0) {
+        setConversations(cached)
+      }
+      setIsOfflineCache(true)
     } finally {
       setLoading(false)
     }
@@ -100,25 +68,42 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
 
   useEffect(() => {
     fetchConversations()
-    // Auto-refresh mỗi 4 giây (polling nhẹ)
     const interval = setInterval(fetchConversations, 4000)
     return () => clearInterval(interval)
   }, [])
 
-  // Tự động chọn cuộc hội thoại đầu tiên nếu chưa có mục nào active
   useEffect(() => {
-    if (!activeConvId && conversations.length > 0) {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  useEffect(() => {
+    if (conversations.length === 0) return
+
+    if (!activeConvId) {
+      onSelect(conversations[0].id, conversations[0].customer_id, conversations[0])
+      return
+    }
+
+    const current = conversations.find((c) => c.id === activeConvId)
+    if (current) {
+      onSelect(current.id, current.customer_id, current)
+    } else {
       onSelect(conversations[0].id, conversations[0].customer_id, conversations[0])
     }
   }, [conversations, activeConvId, onSelect])
 
   const filteredConversations = conversations.filter((item) => {
-    // 1. Lọc theo tab
     if (filterTab === 'draft' && item.order_status !== 'draft') return false
-    if (filterTab === 'processing' && item.order_status !== 'processing') return false
+    if (filterTab === 'processing' && item.order_status !== 'processing' && item.order_status !== 'pushed_to_vietship') return false
     if (filterTab === 'no_order' && item.order_status !== null) return false
 
-    // 2. Lọc theo từ khóa tìm kiếm
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim()
       const matchName = item.customer_name?.toLowerCase().includes(q)
@@ -134,107 +119,136 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
     const d = new Date(isoString)
     const now = new Date()
     const diffMin = Math.floor((now.getTime() - d.getTime()) / 60000)
-    if (diffMin < 1) return 'vừa xong'
-    if (diffMin < 60) return `${diffMin}p`
+    if (diffMin < 1) return 'now'
+    if (diffMin < 60) return `${diffMin}m`
     const diffHours = Math.floor(diffMin / 60)
     if (diffHours < 24) return `${diffHours}h`
     return `${d.getDate()}/${d.getMonth() + 1}`
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#111625] text-slate-200">
+    <div className="flex flex-col h-full bg-card text-foreground">
       {/* Header Cột 1 */}
-      <div className="p-3 border-b border-slate-800/80">
-        <div className="flex items-center justify-between mb-2">
+      <div className="p-3 border-b border-white/[0.08] space-y-2.5">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Hộp thư hội thoại ({filteredConversations.length})
+            <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              HỘI THOẠI
             </h2>
+            <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
+              {filteredConversations.length}
+            </Badge>
           </div>
-          <button
-            onClick={() => { setLoading(true); fetchConversations() }}
-            className="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition"
-            title="Làm mới danh sách"
-          >
-            ↻
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => {
+                  setLoading(true)
+                  fetchConversations()
+                }}
+                aria-label="Làm mới danh sách"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#38C6DF]' : ''}`} strokeWidth={1.75} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Làm mới danh sách</TooltipContent>
+          </Tooltip>
         </div>
 
-        {/* Ô tìm kiếm */}
-        <div className="relative mb-2">
-          <input
+        {isOfflineCache && (
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 font-mono text-[10px]">
+            <WifiOff className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">
+              {conversations.length > 0 ? 'Offline · Chat thật gần nhất' : 'Mất kết nối Backend (4000)'}
+            </span>
+          </div>
+        )}
+
+        {/* Tìm kiếm kèm phím tắt ⌘K */}
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" strokeWidth={1.75} />
+          <Input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm tên, SĐT hoặc nội dung..."
-            className="w-full bg-[#0d111d] text-xs text-slate-200 placeholder-slate-500 rounded-lg px-2.5 py-1.5 pl-7 border border-slate-700/60 focus:outline-none focus:border-indigo-500 transition"
+            placeholder="Tìm tên, SĐT, nội dung..."
+            className="bg-background pl-8 pr-10 h-8"
           />
-          <span className="absolute left-2.5 top-1.5 text-slate-500 text-xs">🔍</span>
-          {searchQuery && (
+          {searchQuery ? (
             <button
+              type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1.5 text-slate-400 hover:text-white text-xs"
+              className="absolute right-2 p-0.5 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              aria-label="Xóa tìm kiếm"
             >
-              ×
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
             </button>
+          ) : (
+            <kbd className="absolute right-2 font-mono text-[9px] text-zinc-500 px-1 py-0.5 rounded bg-[#17191D] border border-white/[0.08] pointer-events-none">
+              ⌘K
+            </kbd>
           )}
         </div>
 
-        {/* Tabs bộ lọc */}
-        <div className="flex items-center gap-1 text-[11px]">
-          <button
-            onClick={() => setFilterTab('all')}
-            className={`px-2 py-0.5 rounded-md font-medium transition ${
-              filterTab === 'all'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-            }`}
-          >
-            Tất cả
-          </button>
-          <button
-            onClick={() => setFilterTab('draft')}
-            className={`px-2 py-0.5 rounded-md font-medium transition flex items-center gap-1 ${
-              filterTab === 'draft'
-                ? 'bg-amber-600 text-white'
-                : 'text-amber-400/80 hover:bg-slate-800/60'
-            }`}
-          >
-            <span>🟡</span> Chờ chốt
-          </button>
-          <button
-            onClick={() => setFilterTab('processing')}
-            className={`px-2 py-0.5 rounded-md font-medium transition flex items-center gap-1 ${
-              filterTab === 'processing'
-                ? 'bg-emerald-600 text-white'
-                : 'text-emerald-400/80 hover:bg-slate-800/60'
-            }`}
-          >
-            <span>✅</span> Đã chốt
-          </button>
-          <button
-            onClick={() => setFilterTab('no_order')}
-            className={`px-2 py-0.5 rounded-md font-medium transition ${
-              filterTab === 'no_order'
-                ? 'bg-slate-700 text-white'
-                : 'text-slate-400 hover:bg-slate-800/60'
-            }`}
-          >
-            Tư vấn
-          </button>
-        </div>
+        {/* Bộ lọc 4 tab dùng shadcn Tabs */}
+        <Tabs
+          value={filterTab}
+          onValueChange={(val) => setFilterTab(val as 'all' | 'draft' | 'processing' | 'no_order')}
+          className="w-full"
+        >
+          <TabsList className="grid w-full grid-cols-4 h-7">
+            <TabsTrigger value="all" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
+              Tất cả
+            </TabsTrigger>
+            <TabsTrigger value="draft" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              Chờ chốt
+            </TabsTrigger>
+            <TabsTrigger value="processing" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              Đã chốt
+            </TabsTrigger>
+            <TabsTrigger value="no_order" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
+              Tư vấn
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
-      {/* Danh sách các cuộc trò chuyện */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/50">
+      {/* Danh sách hội thoại */}
+      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
         {loading && conversations.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500 animate-pulse">
-            Đang tải danh sách hội thoại...
+          <div className="p-2 space-y-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="flex items-start gap-2.5 p-2 rounded-lg">
+                <Skeleton className="w-9 h-9 rounded-full shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-3.5 w-2/3" />
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-2.5 w-1/3" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filteredConversations.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            Không có cuộc hội thoại nào phù hợp.
+          <div className="p-8 flex flex-col items-center justify-center text-center text-zinc-500 gap-2">
+            <div className="w-10 h-10 rounded-xl bg-[#17191D] border border-white/[0.08] flex items-center justify-center">
+              <Inbox className="w-4 h-4 text-zinc-500" strokeWidth={1.5} />
+            </div>
+            <p className="text-xs text-zinc-400">
+              {conversations.length === 0
+                ? 'Chưa có cuộc hội thoại nào từ Facebook / Zalo.'
+                : 'Không có cuộc hội thoại khớp bộ lọc.'}
+            </p>
+            {conversations.length === 0 && (
+              <p className="text-[11px] text-zinc-500">
+                Hãy bật Backend BFF (Port 4000) để đồng bộ dữ liệu thật.
+              </p>
+            )}
           </div>
         ) : (
           filteredConversations.map((item) => {
@@ -244,88 +258,92 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
               <div
                 key={item.id}
                 onClick={() => onSelect(item.id, item.customer_id, item)}
-                className={`p-3 cursor-pointer transition relative group ${
+                className={`relative px-2.5 py-2.5 rounded-lg cursor-pointer transition-colors group border ${
                   isSelected
-                    ? 'bg-indigo-950/40 border-l-4 border-indigo-500'
-                    : 'hover:bg-slate-800/30 border-l-4 border-transparent'
+                    ? 'bg-[#17191D] border-[#0E8FA6]/45'
+                    : 'bg-transparent border-transparent hover:bg-[#15171B] hover:border-white/[0.06]'
                 }`}
               >
+                {isSelected && (
+                  <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-[#0E8FA6]" />
+                )}
+
                 <div className="flex items-start gap-2.5">
-                  {/* Avatar người nhắn */}
                   <div className="relative shrink-0">
                     <img
                       src={item.customer_avatar}
                       alt={item.customer_name}
-                      className="w-10 h-10 rounded-full object-cover border border-slate-700/60 bg-slate-800"
+                      className="w-9 h-9 rounded-full object-cover border border-white/[0.12] bg-[#17191D]"
                       onError={(e) => {
-                        // Fallback nếu ảnh bị lỗi
-                        (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/bottts/svg?seed=${item.channel_conversation_id}`
+                        ;(e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/bottts/svg?seed=${item.channel_conversation_id}`
                       }}
                     />
-                    {/* Badge kênh Facebook */}
                     <span
-                      className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#1877F2] text-white flex items-center justify-center text-[9px] font-bold shadow"
-                      title="Kênh Facebook Messenger"
+                      className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full text-white flex items-center justify-center text-[9px] font-mono font-bold ring-2 ring-[#111215] ${
+                        item.channel === 'zalo' ? 'bg-[#0068FF]' : 'bg-[#1877F2]'
+                      }`}
+                      title={item.channel === 'zalo' ? 'Kênh Zalo' : 'Kênh Facebook Messenger'}
                     >
-                      f
+                      {item.channel === 'zalo' ? 'Z' : 'f'}
                     </span>
                   </div>
 
-                  {/* Nội dung tóm tắt */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                    <div className="flex items-center justify-between gap-1.5">
                       <h3
-                        className={`text-xs font-semibold truncate ${
-                          isSelected ? 'text-indigo-200' : 'text-slate-200'
+                        className={`text-[12.5px] font-medium truncate ${
+                          isSelected ? 'text-white' : 'text-zinc-200'
                         }`}
                       >
                         {item.customer_name}
                       </h3>
-                      <span className="text-[10px] text-slate-500 shrink-0">
+                      <span className="font-mono text-[10px] text-zinc-500 shrink-0 tabular-nums">
                         {formatTime(item.last_message_at)}
                       </span>
                     </div>
 
-                    {/* SĐT (nếu có) */}
                     {item.customer_phone && (
-                      <p className="text-[10px] text-indigo-400 font-mono mb-0.5">
-                        📞 {item.customer_phone}
-                      </p>
+                      <div className="flex items-center gap-1 mt-0.5 font-mono text-[10.5px] text-[#38C6DF]">
+                        <Phone className="w-2.5 h-2.5 shrink-0 opacity-80" strokeWidth={1.75} />
+                        <span className="truncate">{item.customer_phone}</span>
+                      </div>
                     )}
 
-                    {/* Tin nhắn rút gọn */}
-                    <p className="text-[11px] text-slate-400 truncate mb-1.5 line-clamp-1">
+                    <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">
                       {item.last_message || 'Chưa có nội dung tin nhắn'}
                     </p>
 
-                    {/* Footer thẻ: Badge đơn hàng & Link Meta */}
-                    <div className="flex items-center justify-between text-[10px] pt-1 border-t border-slate-800/40">
-                      {/* Trạng thái đơn hàng */}
+                    <div className="flex items-center justify-between mt-1.5 text-[10px]">
                       {item.order_status === 'draft' ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 font-medium border border-amber-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                          Đơn nháp (Chờ chốt)
+                        <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                          Đơn nháp
+                        </span>
+                      ) : item.order_status === 'pushed_to_vietship' ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          Đã đẩy VietShip
                         </span>
                       ) : item.order_status === 'processing' ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-400 font-medium border border-emerald-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                        <span className="inline-flex items-center gap-1.5 text-[#38C6DF] font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#38C6DF]" />
                           Đã chốt đơn
                         </span>
                       ) : (
-                        <span className="text-slate-500 italic">Chưa có đơn</span>
+                        <span className="text-zinc-500">Chưa có đơn</span>
                       )}
 
-                      {/* Nút mở hộp thư Meta Business Suite (học từ ChatbotX) */}
                       {item.inbox_link && (
                         <a
                           href={item.inbox_link}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="opacity-0 group-hover:opacity-100 text-[10px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-0.5 transition"
-                          title="Mở trong Meta Business Suite"
+                          className="opacity-0 group-hover:opacity-100 text-[10px] font-mono text-zinc-400 hover:text-[#38C6DF] inline-flex items-center gap-0.5 transition-opacity"
+                          title={item.channel === 'zalo' ? 'Mở trong Zalo Web' : 'Mở trong Meta Business Suite'}
                         >
-                          Meta ↗
+                          <span>{item.channel === 'zalo' ? 'Zalo' : 'Meta'}</span>
+                          <ArrowUpRight className="w-3 h-3" strokeWidth={1.75} />
                         </a>
                       )}
                     </div>

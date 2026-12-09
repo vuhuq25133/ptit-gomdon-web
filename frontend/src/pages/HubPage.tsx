@@ -3,15 +3,13 @@ import HubLayout from '../layout/HubLayout'
 import ConversationList, { type ConversationItem } from '../components/conversation-list/ConversationList'
 import MessageThread from '../components/message-thread/MessageThread'
 import OrderPanel from '../components/order-panel/OrderPanel'
+import OrdersDashboard from '../components/orders-dashboard/OrdersDashboard'
 
 /**
- * HubPage – Màn hình Hộp thư gom Đa kênh 3 Cột (chuẩn Pancake / ChatbotX)
- * Quản lý state tập trung cho 3 cột:
- * - activeConvId: ID phiên hội thoại đang chọn
- * - activeCustomerId: ID khách hàng
- * - activeConv: Toàn bộ thông tin hội thoại (Nickname, Avatar, Order status)
+ * HubPage – Màn hình Hộp thư gom Đa kênh 3 Cột + Tab Tổng hợp Đơn hàng Đa kênh (Task C.1)
  */
 export default function HubPage() {
+  const [activeTab, setActiveTab] = useState<'chat' | 'orders'>('chat')
   const [activeConvId, setActiveConvId] = useState<number | null>(null)
   const [activeCustomerId, setActiveCustomerId] = useState<number | null>(null)
   const [activeConv, setActiveConv] = useState<ConversationItem | null>(null)
@@ -24,14 +22,15 @@ export default function HubPage() {
     }
   }, [])
 
-  const handleOrderConfirmed = useCallback(() => {
-    if (activeConv) {
-      setActiveConv((prev) => (prev ? { ...prev, order_status: 'processing' } : null))
-    }
-  }, [activeConv])
+  const handleOrderStatusChange = useCallback((newStatus: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null) => {
+    setActiveConv((prev) => (prev ? { ...prev, order_status: newStatus } : null))
+  }, [])
 
   return (
     <HubLayout
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      hasDraftOrder={activeConv?.order_status === 'draft'}
       leftPane={
         <ConversationList
           activeConvId={activeConvId}
@@ -39,18 +38,19 @@ export default function HubPage() {
         />
       }
       centerPane={
-        <MessageThread 
-          conversationId={activeConvId} 
-          activeConversation={activeConv} 
+        <MessageThread
+          conversationId={activeConvId}
+          activeConversation={activeConv}
         />
       }
       rightPane={
-        <OrderPanel 
-          customerId={activeCustomerId} 
+        <OrderPanel
+          customerId={activeCustomerId}
           activeConversation={activeConv}
-          onOrderConfirmed={handleOrderConfirmed}
+          onOrderStatusChange={handleOrderStatusChange}
         />
       }
+      ordersView={<OrdersDashboard />}
     />
   )
 }

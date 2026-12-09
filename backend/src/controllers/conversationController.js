@@ -17,30 +17,38 @@ const getConversations = async (req, res) => {
         COALESCE(
           c.sender_name, 
           cu.full_name, 
-          'Khách Facebook (' || RIGHT(c.channel_conversation_id, 6) || ')'
+          CASE 
+            WHEN c.channel = 'zalo' THEN 'Khách Zalo (' || RIGHT(c.channel_conversation_id, 6) || ')'
+            ELSE 'Khách Facebook (' || RIGHT(c.channel_conversation_id, 6) || ')'
+          END
         ) AS customer_name,
         COALESCE(
           c.sender_avatar,
           'https://api.dicebear.com/7.x/bottts/svg?seed=' || c.channel_conversation_id
         ) AS customer_avatar,
         cu.phone         AS customer_phone,
-        'https://business.facebook.com/latest/inbox/messenger?selected_item_id=' || c.channel_conversation_id AS inbox_link,
-        -- Tin nhắn cuối cùng (preview)
+        CASE
+          WHEN c.channel = 'zalo' THEN 'https://chat.zalo.me/?uid=' || c.channel_conversation_id
+          ELSE 'https://business.facebook.com/latest/inbox/messenger?selected_item_id=' || c.channel_conversation_id
+        END AS inbox_link,
+        -- Tin nhắn cuối cùng (preview xuyên suốt lịch sử hội thoại của khách)
         (
           SELECT m.content
           FROM messages m
-          WHERE m.conversation_id = c.id
-          ORDER BY m.created_at DESC
+          JOIN conversations c2 ON c2.id = m.conversation_id
+          WHERE c2.channel = c.channel AND c2.channel_conversation_id = c.channel_conversation_id
+          ORDER BY m.created_at DESC, m.id DESC
           LIMIT 1
         ) AS last_message,
         (
           SELECT m.created_at
           FROM messages m
-          WHERE m.conversation_id = c.id
-          ORDER BY m.created_at DESC
+          JOIN conversations c2 ON c2.id = m.conversation_id
+          WHERE c2.channel = c.channel AND c2.channel_conversation_id = c.channel_conversation_id
+          ORDER BY m.created_at DESC, m.id DESC
           LIMIT 1
         ) AS last_message_at,
-        -- Đơn hàng nháp liên quan
+        -- Đơn hàng nháp liên quan (Ưu tiên đơn draft trước, khớp đúng kênh hội thoại)
         o.id             AS order_id,
         o.order_code,
         o.status         AS order_status,
@@ -55,9 +63,11 @@ const getConversations = async (req, res) => {
           ord.total_amount
         FROM orders ord 
         WHERE ord.customer_id = c.customer_id 
-          AND ord.source_order_id LIKE 'FB_%' 
-          AND ord.status IN ('draft', 'processing')
-        ORDER BY ord.created_at DESC 
+          AND ord.source_channel = c.channel
+          AND ord.status IN ('draft', 'processing', 'pushed_to_vietship')
+        ORDER BY 
+          (CASE WHEN ord.status = 'draft' THEN 0 ELSE 1 END),
+          COALESCE(ord.updated_at, ord.created_at) DESC 
         LIMIT 1
       ) o ON true
       ORDER BY COALESCE(
