@@ -9,7 +9,9 @@ const {
   saveDraftOrder,
   confirmOrder,
   cancelOrder,
-  retryPushVietship
+  expressPushOrder,
+  getPendingBatchSummary,
+  dispatchPendingBatch
 } = require('../controllers/orderController');
 
 const router = express.Router();
@@ -17,12 +19,15 @@ const router = express.Router();
 router.get('/', getAllOrders);
 router.get('/gold-summary', getGoldSummary);
 router.get('/catalog', getCatalog);
+router.get('/batch/summary', getPendingBatchSummary);
+router.post('/batch/dispatch', dispatchPendingBatch);
 router.get('/draft-context', getDraftContext);
 router.get('/draft/:customerId', getDraftOrder);
 router.post('/:orderId/apply-conflict', applyDraftConflict);
 router.put('/:orderId/draft', saveDraftOrder);
 router.post('/:orderId/confirm', confirmOrder);
 router.post('/:orderId/cancel', cancelOrder);
-router.post('/:orderId/push-vietship', retryPushVietship);
+router.post('/:orderId/express-push', expressPushOrder);
+router.post('/:orderId/push-vietship', expressPushOrder);
 
 module.exports = router;

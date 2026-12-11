@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { ACTIVE_STATUSES_SQL } = require('../constants/orderStatus');
 
 // GET /api/conversations
 const getConversations = async (req, res) => {
@@ -60,7 +61,7 @@ const getConversations = async (req, res) => {
         FROM orders ord
         WHERE ord.customer_id = c.customer_id
           AND ord.source_channel = c.channel
-          AND ord.status IN ('draft', 'processing', 'pushed_to_vietship')
+          AND ord.status IN (${ACTIVE_STATUSES_SQL})
         ORDER BY
           (CASE WHEN ord.status = 'draft' THEN 0 ELSE 1 END),
           COALESCE(ord.updated_at, ord.created_at) DESC

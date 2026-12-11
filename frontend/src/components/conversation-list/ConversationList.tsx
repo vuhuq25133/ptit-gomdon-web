@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Search, RefreshCw, X, Phone, ArrowUpRight, Inbox, WifiOff, Clock, CheckCircle2, Truck } from 'lucide-react'
+import { Search, RefreshCw, X, Phone, ArrowUpRight, Inbox, WifiOff, Clock, CheckCircle2, Truck, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -21,7 +21,7 @@ export type ConversationItem = {
   last_message_at: string | null
   order_id: number | null
   order_code: string | null
-  order_status: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null
+  order_status: 'draft' | 'processing' | 'dispatching' | 'pushed_to_vietship' | 'packed' | 'shipping' | 'delivered' | 'returned' | 'cancelled' | null
   total_amount: string | number | null
 }
 
@@ -106,7 +106,10 @@ export default function ConversationList({ activeConvId, refreshTick = 0, onSele
 
   const filteredConversations = conversations.filter((item) => {
     if (filterTab === 'draft' && item.order_status !== 'draft') return false
-    if (filterTab === 'processing' && item.order_status !== 'processing' && item.order_status !== 'pushed_to_vietship') return false
+    if (
+      filterTab === 'processing' &&
+      !['processing', 'dispatching', 'pushed_to_vietship', 'packed', 'shipping', 'delivered'].includes(item.order_status || '')
+    ) return false
     if (filterTab === 'no_order' && item.order_status !== null) return false
 
     if (searchQuery.trim()) {
@@ -339,8 +342,13 @@ export default function ConversationList({ activeConvId, refreshTick = 0, onSele
                         </span>
                       ) : item.order_status === 'processing' ? (
                         <span className="inline-flex items-center gap-1 text-[#38C6DF] font-medium">
-                          <CheckCircle2 className="w-3 h-3 text-[#38C6DF] shrink-0" strokeWidth={2} />
-                          Đã chốt đơn
+                          <Clock className="w-3 h-3 text-[#38C6DF] shrink-0" strokeWidth={2} />
+                          Chờ gom đợt
+                        </span>
+                      ) : item.order_status === 'dispatching' ? (
+                        <span className="inline-flex items-center gap-1 text-[#38C6DF] font-medium">
+                          <Loader2 className="w-3 h-3 text-[#38C6DF] shrink-0 animate-spin" strokeWidth={2} />
+                          Đang đẩy đợt
                         </span>
                       ) : (
                         <span className="text-zinc-500">Chưa có đơn</span>

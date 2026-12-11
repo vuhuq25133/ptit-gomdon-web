@@ -21,7 +21,7 @@ export default function HubPage() {
     }
   }, [])
 
-  const handleOrderStatusChange = useCallback((newStatus: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null) => {
+  const handleOrderStatusChange = useCallback((newStatus: ConversationItem['order_status']) => {
     setActiveConv((prev) => (prev ? { ...prev, order_status: newStatus } : null))
     setConvRefreshTick((t) => t + 1)
   }, [])
