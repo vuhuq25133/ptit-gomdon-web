@@ -16,7 +16,9 @@ import {
   Info,
   Loader2,
   Copy,
-  Check
+  Check,
+  Save,
+  Clock
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +44,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ConversationItem } from '@/components/conversation-list/ConversationList'
 import SkuCombobox from './SkuCombobox'
+import {
+  SlotProgressBar,
+  ConflictBanner,
+  ConsultationContextPanel,
+  type DraftContext,
+  type DraftConflict,
+  type SlotStatus
+} from './SlotContextView'
 import { FULL_CATALOG_SKUS, mergeLiveCatalog } from '@/data/catalog'
 import {
   loadCachedCatalog,
@@ -64,6 +74,7 @@ export type OrderItem = {
 export type OrderDetail = {
   id: number
   order_code: string
+  customer_id?: number | null
   status: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | string
   total_amount: number | string
   shipping_name: string
@@ -82,6 +93,7 @@ type Props = {
   customerId: number | null
   activeConversation?: ConversationItem | null
   onOrderStatusChange?: (newStatus: 'draft' | 'processing' | 'pushed_to_vietship' | 'cancelled' | null) => void
+  onCustomerSync?: (newCustomerId: number | null, newPhone?: string) => void
 }
 
 export type CatalogSkuOption = {
@@ -109,9 +121,12 @@ export const VIETNAM_PROVINCES_34 = [
   'Thái Nguyên', 'Thanh Hóa', 'Tuyên Quang', 'Vĩnh Long'
 ]
 
-export default function OrderPanel({ customerId, activeConversation, onOrderStatusChange }: Props) {
+export default function OrderPanel({ customerId, activeConversation, onOrderStatusChange, onCustomerSync }: Props) {
   const [order, setOrder] = useState<OrderDetail | null>(null)
+  const [draftContext, setDraftContext] = useState<DraftContext | null>(null)
+  const [applyingConflict, setApplyingConflict] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+  const [savingDraft, setSavingDraft] = useState<boolean>(false)
   const [confirming, setConfirming] = useState<boolean>(false)
   const [cancelling, setCancelling] = useState<boolean>(false)
   const [cancelDialogOpen, setCancelDialogOpen] = useState<boolean>(false)
@@ -163,8 +178,10 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
     setOrder(data)
     setShippingName(data.shipping_name || '')
     setShippingPhone(data.shipping_phone || '')
-    setShippingAddress(data.shipping_address || '')
-    setShippingCity(data.shipping_city || '')
+    const rawAddr = (data.shipping_address || '').trim()
+    setShippingAddress(rawAddr.toLowerCase().includes('chưa rõ') ? '' : rawAddr)
+    const rawCity = (data.shipping_city || '').trim()
+    setShippingCity(rawCity.toLowerCase().includes('chưa rõ') ? '' : rawCity)
     setNote(data.note || '')
 
     const defaultSku = FULL_CATALOG_SKUS.find((s) => s.sku === 'AW-HOOD-WWLH-L') || FULL_CATALOG_SKUS[0]
@@ -192,16 +209,19 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
   }
 
   const fetchDraftOrder = async (silent = false) => {
-    if (!customerId) {
+    const channel = activeConversation?.channel || ''
+    const senderId = activeConversation?.channel_conversation_id || ''
+
+    if (!customerId && (!channel || !senderId)) {
       setOrder(null)
+      setDraftContext(null)
       return
     }
     if (silent && isModifiedRef.current) {
       return
     }
 
-    const channel = activeConversation?.channel || ''
-    if (!silent) {
+    if (!silent && customerId) {
       const cached = loadCachedOrder(customerId, channel)
       if (cached) {
         syncFormWithOrder(cached)
@@ -211,20 +231,27 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
     }
 
     try {
-      const channelParam = channel ? `?channel=${encodeURIComponent(channel)}` : ''
-      const res = await fetch(`/api/orders/draft/${customerId}${channelParam}`)
+      const params = new URLSearchParams()
+      if (channel) params.set('channel', channel)
+      if (senderId) params.set('sender_id', senderId)
+      if (customerId) params.set('customer_id', String(customerId))
+
+      const res = await fetch(`/api/orders/draft-context?${params.toString()}`)
       const json = await res.json()
-      if (json.success && json.data) {
-        saveCachedOrder(customerId, channel, json.data)
-        if (!isModifiedRef.current || !silent) {
-          syncFormWithOrder(json.data)
+      if (json.success) {
+        setDraftContext(json.draft_context || null)
+        if (json.data) {
+          if (customerId) saveCachedOrder(customerId, channel, json.data)
+          if (!isModifiedRef.current || !silent) {
+            syncFormWithOrder(json.data)
+          }
+        } else if (!silent) {
+          setOrder(null)
+          if (customerId) saveCachedOrder(customerId, channel, null)
         }
-      } else if (!silent) {
-        setOrder(null)
-        saveCachedOrder(customerId, channel, null)
       }
     } catch {
-      if (!silent) {
+      if (!silent && customerId) {
         const cached = loadCachedOrder(customerId, channel)
         if (cached) syncFormWithOrder(cached)
       }
@@ -234,7 +261,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
   }
 
   useEffect(() => {
-    const targetKey = `${customerId}_${activeConversation?.channel || ''}_${activeConversation?.order_id || ''}`
+    const targetKey = `${customerId}_${activeConversation?.channel || ''}_${activeConversation?.channel_conversation_id || ''}_${activeConversation?.order_id || ''}`
     const isNewTarget = lastTargetKeyRef.current !== targetKey
 
     if (isNewTarget) {
@@ -252,7 +279,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
     }, 3000)
 
     return () => clearInterval(interval)
-  }, [customerId, activeConversation?.channel, activeConversation?.order_id])
+  }, [customerId, activeConversation?.channel, activeConversation?.channel_conversation_id, activeConversation?.order_id])
 
   const subtotal = useMemo(() => {
     return items.reduce((sum, item) => sum + Number(item.unit_price) * Number(item.quantity), 0)
@@ -323,6 +350,51 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
     setTimeout(() => setCopiedTracking(false), 1800)
   }
 
+  const handleSaveDraft = async () => {
+    if (!order || savingDraft || confirming || cancelling) return
+    setSavingDraft(true)
+    setSuccessToast(null)
+    setWarningToast(null)
+
+    const payload = {
+      shipping_name: shippingName,
+      shipping_phone: shippingPhone,
+      shipping_address: shippingAddress,
+      shipping_city: shippingCity,
+      note,
+      sender_id: activeConversation?.channel_conversation_id || undefined,
+      items: items.map((it) => ({
+        sku: it.sku,
+        name: it.name,
+        quantity: it.quantity,
+        unit_price: it.unit_price
+      }))
+    }
+
+    try {
+      const res = await fetch(`/api/orders/${order.id}/draft`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      const data = await res.json()
+      if (data.success && data.data) {
+        syncFormWithOrder(data.data)
+        setDraftContext(null)
+        const nextCustId = data.customer_id ?? data.data.customer_id ?? customerId
+        if (nextCustId) saveCachedOrder(nextCustId, activeConversation?.channel || '', data.data)
+        refreshCatalog()
+        onCustomerSync?.(nextCustId ?? null, data.data.shipping_phone || shippingPhone)
+      } else {
+        setWarningToast(data.error || 'Không thể lưu đơn nháp. Vui lòng thử lại.')
+      }
+    } catch {
+      setWarningToast('Không thể kết nối máy chủ. Vui lòng thử lại.')
+    } finally {
+      setSavingDraft(false)
+    }
+  }
+
   const handleConfirmOrder = async () => {
     if (!order || confirming) return
     setConfirming(true)
@@ -337,6 +409,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
       shipping_city: shippingCity,
       note: note,
       total_amount: totalCod,
+      sender_id: activeConversation?.channel_conversation_id || undefined,
       items: items.map((it) => ({
         sku: it.sku,
         name: it.name,
@@ -356,7 +429,9 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
       if (data.success && data.data) {
         const updatedOrder: OrderDetail = { ...order, ...payload, ...data.data }
         setOrder(updatedOrder)
-        if (customerId) saveCachedOrder(customerId, activeConversation?.channel || '', updatedOrder)
+        setDraftContext(null)
+        const nextCustId = updatedOrder.customer_id ?? customerId
+        if (nextCustId) saveCachedOrder(nextCustId, activeConversation?.channel || '', updatedOrder)
         setIsModified(false)
         isModifiedRef.current = false
 
@@ -365,12 +440,13 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           const notifyMsg = data.customer_notified ? ' • Đã tự nhắn báo khách' : ''
           setSuccessToast(`Chốt & đẩy VietShip thành công${trackMsg}${notifyMsg}`)
         } else {
-          setSuccessToast(`Đã chốt đơn ${updatedOrder.order_code} sang PROCESSING`)
+          setSuccessToast(`Đã chốt đơn ${updatedOrder.order_code}, đang chờ đồng bộ VietShip`)
           setWarningToast(
-            `VietShip (Port 8001) chưa phản hồi: ${data.vietship_error || 'vui lòng bật dịch vụ VietShip Mock và bấm Đẩy lại VietShip.'}`
+            `Chưa thể kết nối VietShip: ${data.vietship_error || 'vui lòng thử bấm Đẩy lại VietShip sau.'}`
           )
         }
         refreshCatalog()
+        onCustomerSync?.(nextCustId ?? null, shippingPhone)
         if (onOrderStatusChange) {
           onOrderStatusChange(data.vietship_synced ? 'pushed_to_vietship' : 'processing')
         }
@@ -381,7 +457,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         setWarningToast(data.error || 'Không thể chốt đơn hàng. Vui lòng thử lại.')
       }
     } catch {
-      setWarningToast('Mất kết nối tới Backend BFF (Port 4000). Vui lòng kiểm tra server.')
+      setWarningToast('Không thể kết nối máy chủ. Vui lòng thử lại.')
     } finally {
       setConfirming(false)
     }
@@ -397,7 +473,10 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
       const res = await fetch(`/api/orders/${order.id}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Khách đổi ý / nhân viên hủy đơn nháp' })
+        body: JSON.stringify({
+          reason: 'Khách đổi ý / nhân viên hủy đơn nháp',
+          sender_id: activeConversation?.channel_conversation_id || undefined
+        })
       })
       const data = await res.json()
       if (data.success) {
@@ -405,6 +484,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         setIsModified(false)
         isModifiedRef.current = false
         setOrder(null)
+        setDraftContext(null)
         if (customerId) saveCachedOrder(customerId, activeConversation?.channel || '', null)
         refreshCatalog()
         if (onOrderStatusChange) onOrderStatusChange(null)
@@ -412,7 +492,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         setWarningToast(data.error || 'Không thể hủy đơn hàng này.')
       }
     } catch {
-      setWarningToast('Không thể kết nối Backend để hủy đơn.')
+      setWarningToast('Không thể kết nối máy chủ để hủy đơn.')
     } finally {
       setCancelling(false)
     }
@@ -435,13 +515,74 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         refreshCatalog()
         if (onOrderStatusChange) onOrderStatusChange('pushed_to_vietship')
       } else {
-        setWarningToast(`Chưa đẩy được sang VietShip: ${data.vietship_error || data.error || 'Hãy bật dịch vụ VietShip Mock (Port 8001)'}`)
+        setWarningToast(`Chưa đẩy được sang VietShip: ${data.vietship_error || data.error || 'vui lòng thử lại sau.'}`)
       }
     } catch {
-      setWarningToast('Không kết nối được Backend để đẩy lại VietShip.')
+      setWarningToast('Không thể kết nối máy chủ để đẩy lại VietShip.')
     } finally {
       setRetryingSync(false)
     }
+  }
+
+  const handleResolveConflict = async (conflict: DraftConflict, dismissOnly: boolean) => {
+    if (!order || applyingConflict) return
+    setApplyingConflict(conflict.field)
+    setWarningToast(null)
+    try {
+      const res = await fetch(`/api/orders/${order.id}/apply-conflict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          field: conflict.field,
+          value: conflict.incoming,
+          city: conflict.incoming_city || undefined,
+          channel: activeConversation?.channel || order.source_channel,
+          sender_id: activeConversation?.channel_conversation_id,
+          dismiss_only: dismissOnly
+        })
+      })
+      const json = await res.json()
+      if (json.success) {
+        if (json.draft_context !== undefined) setDraftContext(json.draft_context)
+        if (!dismissOnly && json.data) {
+          syncFormWithOrder(json.data)
+          if (conflict.field === 'phone') {
+            onCustomerSync?.(json.customer_id ?? customerId, conflict.incoming)
+            setSuccessToast(
+              json.merged
+                ? `Đã cập nhật SĐT ${conflict.incoming} và gộp hồ sơ khách hàng`
+                : `Đã cập nhật SĐT hồ sơ & đơn nháp sang ${conflict.incoming}`
+            )
+          } else {
+            setSuccessToast(`Đã cập nhật địa chỉ mới: ${conflict.incoming}`)
+          }
+        }
+      } else {
+        setWarningToast(json.error || 'Không thể áp dụng thay đổi.')
+      }
+    } catch {
+      setWarningToast('Không thể kết nối máy chủ để áp dụng thay đổi.')
+    } finally {
+      setApplyingConflict(null)
+    }
+  }
+
+  const hasPendingConsultation = Boolean(
+    draftContext &&
+      ((draftContext.items && draftContext.items.length > 0) ||
+        draftContext.shipping_address ||
+        draftContext.pending_size ||
+        draftContext.pending_qty ||
+        (draftContext.inquired_items && draftContext.inquired_items.length > 0))
+  )
+
+  if (!order && hasPendingConsultation && draftContext) {
+    return (
+      <ConsultationContextPanel
+        ctx={draftContext}
+        customerName={activeConversation?.customer_name}
+      />
+    )
   }
 
   if (!customerId) {
@@ -457,7 +598,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         <div className="mt-4 p-3 rounded-lg bg-[#17191D] border border-white/[0.08] text-zinc-400 text-[11px] text-left flex items-start gap-2">
           <Info className="w-3.5 h-3.5 text-[#38C6DF] shrink-0 mt-0.5" strokeWidth={1.75} />
           <span>
-            <strong className="text-zinc-200 font-medium">Quy tắc nghiệp vụ:</strong> Nhắn tin xin Số điện thoại ở khung chat. Khi khách gửi SĐT, Worker sẽ tự động bóc tách và sinh Đơn nháp tại đây.
+            Nhắn tin hỏi số điện thoại khách ở khung chat. Khi khách gửi SĐT, hệ thống sẽ tự động điền thông tin và tạo đơn nháp tại đây.
           </span>
         </div>
       </div>
@@ -495,6 +636,20 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
   const isPushedVietship = order.status === 'pushed_to_vietship'
   const sourceChannel = order?.source_channel || activeConversation?.channel
 
+  // Tính 4 ô tiến độ trực tiếp trên đơn nháp Silver
+  const draftSlots: SlotStatus = {
+    phone: shippingPhone.trim().length >= 9,
+    address: Boolean(shippingAddress.trim()) && !shippingAddress.toLowerCase().includes('chưa rõ'),
+    product: items.length > 0 && !items.every((it) => (it.name || '').includes('Gợi ý mặc định')),
+    size:
+      items.length > 0 &&
+      !items.some((it) => (it.name || '').includes('Chưa chọn size') || (it.name || '').includes('Gợi ý mặc định')) &&
+      !(draftContext?.items || []).some((it) => !it.size),
+    completed: 0,
+    total: 4
+  }
+  draftSlots.completed = [draftSlots.phone, draftSlots.address, draftSlots.product, draftSlots.size].filter(Boolean).length
+
   return (
     <div className="flex flex-col h-full bg-card text-foreground overflow-y-auto">
       {/* Header */}
@@ -520,7 +675,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
 
           {isDraft ? (
             <Badge variant="amber" className="uppercase tracking-wider shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+              <Clock className="w-3 h-3" strokeWidth={2} />
               ĐƠN NHÁP
             </Badge>
           ) : isPushedVietship ? (
@@ -531,7 +686,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           ) : isProcessing ? (
             <Badge variant="teal" className="uppercase tracking-wider shrink-0">
               <CheckCircle2 className="w-3 h-3" strokeWidth={1.75} />
-              PROCESSING
+              CHỜ ĐẨY KHO
             </Badge>
           ) : (
             <Badge variant="secondary" className="uppercase shrink-0">
@@ -540,6 +695,16 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           )}
         </div>
       </div>
+
+      {isDraft && <SlotProgressBar slots={draftSlots} />}
+      {isDraft && draftContext?.conflicts && draftContext.conflicts.length > 0 && (
+        <ConflictBanner
+          conflicts={draftContext.conflicts}
+          applyingField={applyingConflict}
+          onApply={(c) => handleResolveConflict(c, false)}
+          onDismiss={(c) => handleResolveConflict(c, true)}
+        />
+      )}
 
       {/* Thông báo trạng thái hành động */}
       {successToast && (
@@ -677,7 +842,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
                 )}
               </div>
               <Select
-                value={shippingCity || undefined}
+                value={shippingCity && !shippingCity.toLowerCase().includes('chưa rõ') ? shippingCity : undefined}
                 disabled={!isDraft}
                 onValueChange={(val) => {
                   setShippingCity(val)
@@ -685,14 +850,14 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
                 }}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="-- Chọn Tỉnh / Thành phố --" />
+                  <SelectValue placeholder="Chọn Tỉnh / Thành phố" />
                 </SelectTrigger>
                 <SelectContent>
-                  {shippingCity && !VIETNAM_PROVINCES_34.includes(shippingCity) && (
-                    <SelectItem value={shippingCity}>
-                      {shippingCity} (Chưa chuẩn hóa)
-                    </SelectItem>
-                  )}
+                  {shippingCity &&
+                    !shippingCity.toLowerCase().includes('chưa rõ') &&
+                    !VIETNAM_PROVINCES_34.includes(shippingCity) && (
+                      <SelectItem value={shippingCity}>{shippingCity}</SelectItem>
+                    )}
                   {VIETNAM_PROVINCES_34.map((prov) => (
                     <SelectItem key={prov} value={prov}>
                       {prov}
@@ -872,11 +1037,46 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
       <div className="p-3 border-t border-white/[0.08] bg-card sticky bottom-0 space-y-2">
         {isDraft ? (
           <>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleSaveDraft}
+                disabled={savingDraft || confirming || cancelling || !isModified}
+                className="w-full"
+              >
+                {savingDraft ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                    <span>Đang lưu...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Lưu nháp</span>
+                  </>
+                )}
+              </Button>
+
+              <Button
+                type="button"
+                variant="subtle-destructive"
+                size="sm"
+                onClick={() => setCancelDialogOpen(true)}
+                disabled={savingDraft || confirming || cancelling}
+                className="w-full"
+              >
+                <XCircle className="w-3.5 h-3.5" strokeWidth={1.6} />
+                <span>Hủy đơn nháp</span>
+              </Button>
+            </div>
+
             <Button
               type="button"
               size="lg"
               onClick={handleConfirmOrder}
-              disabled={confirming || cancelling}
+              disabled={savingDraft || confirming || cancelling}
               className="w-full tracking-wide"
             >
               {confirming ? (
@@ -892,18 +1092,6 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
                   </span>
                 </>
               )}
-            </Button>
-
-            <Button
-              type="button"
-              variant="subtle-destructive"
-              size="sm"
-              onClick={() => setCancelDialogOpen(true)}
-              disabled={confirming}
-              className="w-full"
-            >
-              <XCircle className="w-3.5 h-3.5" strokeWidth={1.6} />
-              <span>Hủy đơn nháp</span>
             </Button>
           </>
         ) : isPushedVietship ? (
@@ -950,7 +1138,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           <DialogHeader>
             <DialogTitle>Xác nhận hủy đơn nháp</DialogTitle>
             <DialogDescription>
-              Đơn hàng sẽ chuyển sang trạng thái <span className="font-mono text-red-300">cancelled</span> và không đẩy sang VietShip.
+              Đơn hàng sẽ được hủy và không gửi sang VietShip.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg bg-[#0D0E11] border border-white/[0.08] p-3 space-y-1 text-xs">

@@ -14,13 +14,13 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   // SHIRT (28 mẫu)
   { code: 'AW-SHIRT-WUTJ', name: 'Walkers United Team Jersey', category: 'shirt', price: 636000, keywords: ['ao thun', 'jersey', 'united'] },
   { code: 'AW-SHIRT-FPT', name: 'Faded Play T-shirt', category: 'shirt', price: 331000, keywords: ['ao thun', 'faded play'] },
-  { code: 'AW-SHIRT-WOWA', name: 'World Of Walker Anniversary T-Shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'anniversary'] },
+  { code: 'AW-SHIRT-WOWA', name: 'WOW Anniversary T-Shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'wow', 'anniversary'] },
   { code: 'AW-SHIRT-WRLS', name: 'WRL Speed Logo T-shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'speed logo'] },
   { code: 'AW-SHIRT-SST', name: 'Springseeker Sports T-shirt', category: 'shirt', price: 702000, keywords: ['ao thun', 'sports', 'springseeker'] },
   { code: 'AW-SHIRT-MCT', name: '"Monster" Core T-Shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'monster core'] },
   { code: 'AW-SHIRT-ROTD', name: 'Rise Of The Drone Vintage T-Shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'drone', 'vintage'] },
   { code: 'AW-SHIRT-ENCT', name: 'Encyclopedia T-shirt', category: 'shirt', price: 768000, keywords: ['ao thun', 'encyclopedia'] },
-  { code: 'AW-SHIRT-WOW97', name: "World of Walker '97' Jersey", category: 'shirt', price: 768000, keywords: ['jersey', '97'] },
+  { code: 'AW-SHIRT-WOW97', name: "WOW '97' Jersey", category: 'shirt', price: 768000, keywords: ['wow', 'jersey', '97'] },
   { code: 'AW-SHIRT-W8HJ', name: 'Walker 8 Hockey Jersey', category: 'shirt', price: 993000, keywords: ['hockey', 'jersey', '8'] },
   { code: 'AW-SHIRT-W0HJ', name: 'Walker 0 Hockey Jersey', category: 'shirt', price: 1297000, keywords: ['hockey', 'jersey', '0'] },
   { code: 'AW-SHIRT-SLT', name: 'Snake Logo Tee', category: 'shirt', price: 120000, keywords: ['ao thun', 'snake', 'tee'] },
@@ -29,7 +29,7 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   { code: 'AW-SHIRT-UFTJ', name: 'Unity Force - Tribe Jersey', category: 'shirt', price: 662000, keywords: ['unity force', 'tribe jersey'] },
   { code: 'AW-SHIRT-DST', name: 'Drone Sketch T-shirt', category: 'shirt', price: 847000, keywords: ['ao thun', 'drone sketch'] },
   { code: 'AW-SHIRT-UWT', name: 'Unite Walkers T-shirt', category: 'shirt', price: 847000, keywords: ['ao thun', 'unite walkers'] },
-  { code: 'AW-SHIRT-WOWCT', name: 'World of Walker Core Tee', category: 'shirt', price: 212000, keywords: ['ao thun', 'core tee'] },
+  { code: 'AW-SHIRT-WOWCT', name: 'WOW Core Tee', category: 'shirt', price: 212000, keywords: ['ao thun', 'wow', 'core tee'] },
   { code: 'AW-SHIRT-WWFT', name: 'Walker Washed Fitted Tee', category: 'shirt', price: 128000, keywords: ['ao thun', 'washed', 'fitted', '1997'] },
   { code: 'AW-SHIRT-EOTW', name: 'End Of The World T-Shirt', category: 'shirt', price: 464000, keywords: ['ao thun', 'end of the world'] },
   { code: 'AW-SHIRT-FGT', name: 'Faded Grafitti T-shirt', category: 'shirt', price: 596000, keywords: ['ao thun', 'graffiti', 'grafitti'] },
@@ -38,7 +38,7 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   { code: 'AW-SHIRT-TUT', name: 'Tired Unity T-shirt', category: 'shirt', price: 583000, keywords: ['ao thun', 'tired unity'] },
   { code: 'AW-SHIRT-T0T', name: 'Tired "0" Tee', category: 'shirt', price: 847000, keywords: ['ao thun', 'tired 0'] },
   { code: 'AW-SHIRT-WGJ', name: 'Walker Gaming Jersey', category: 'shirt', price: 662000, keywords: ['gaming', 'jersey'] },
-  { code: 'AW-SHIRT-WOWST', name: 'World of Walker Skyline T-shirt', category: 'shirt', price: 450000, keywords: ['ao thun', 'skyline'] },
+  { code: 'AW-SHIRT-WOWST', name: 'WOW Skyline T-shirt', category: 'shirt', price: 450000, keywords: ['ao thun', 'wow', 'skyline'] },
   { code: 'AW-SHIRT-98RJ', name: "98' Replica Jersey", category: 'shirt', price: 1165000, keywords: ['98', 'replica', 'jersey'] },
 
   // HOODIE (23 mẫu)
@@ -63,8 +63,8 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   { code: 'AW-HOOD-TUH', name: 'Tired Unity Hoodie', category: 'hoodie', price: 1165000, keywords: ['tired unity'] },
   { code: 'AW-HOOD-T0H', name: 'Tired "0" Hoodie', category: 'hoodie', price: 1694000, keywords: ['tired 0'] },
   { code: 'AW-HOOD-WGH', name: 'Walker Gaming Hoodie', category: 'hoodie', price: 794000, keywords: ['gaming'] },
-  { code: 'AW-HOOD-WOWSZ', name: 'World of Walker Skyline Zip Hoodie', category: 'hoodie', price: 927000, keywords: ['skyline', 'zip'] },
-  { code: 'AW-HOOD-WOWSH', name: 'World Of Walker Skyline Hoodie', category: 'hoodie', price: 847000, keywords: ['skyline'] },
+  { code: 'AW-HOOD-WOWSZ', name: 'WOW Skyline Zip Hoodie', category: 'hoodie', price: 927000, keywords: ['wow', 'skyline', 'zip'] },
+  { code: 'AW-HOOD-WOWSH', name: 'WOW Skyline Hoodie', category: 'hoodie', price: 847000, keywords: ['wow', 'skyline'] },
 
   // LONGSLEEVE (4 mẫu)
   { code: 'AW-LS-WRLL', name: 'WRL Logo Longsleeve', category: 'longsleeve', price: 636000, keywords: ['ao dai tay', 'dai tay'] },
@@ -75,7 +75,7 @@ const BASE_PRODUCTS: BaseProductDef[] = [
   // JACKET (3 mẫu)
   { code: 'AW-JKT-CLV1', name: 'Core LV1 Windbreaker', category: 'jacket', price: 1165000, keywords: ['ao khoac', 'ao gio', 'windbreaker'] },
   { code: 'AW-JKT-TLSJ', name: 'The Legendary Sandstone Jacket', category: 'jacket', price: 5134000, keywords: ['ao khoac', 'sandstone', 'legendary'] },
-  { code: 'AW-JKT-AWF1', name: 'Alan Walker F1 Stage Jacket', category: 'jacket', price: 4341000, keywords: ['ao khoac', 'f1', 'stage jacket'] },
+  { code: 'AW-JKT-AWF1', name: 'AW F1 Stage Jacket', category: 'jacket', price: 4341000, keywords: ['ao khoac', 'aw', 'f1', 'stage jacket'] },
 ]
 
 function defaultInitialStock(sku: string, size: string): number {

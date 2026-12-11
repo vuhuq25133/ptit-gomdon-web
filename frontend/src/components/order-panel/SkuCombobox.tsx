@@ -353,7 +353,7 @@ export default function SkuCombobox({ value, currentName, options, onChange, onO
                 {previewOption.name}
               </p>
               <div className="flex items-center justify-between text-[10.5px] text-zinc-400">
-                <span>{CATEGORY_LABELS[previewOption.category || ''] || 'Alan Walker Store'}</span>
+                <span>{CATEGORY_LABELS[previewOption.category || ''] || 'AW Store'}</span>
                 <span className="font-mono font-semibold text-zinc-100 tabular-nums">
                   {Number(previewOption.price || 0).toLocaleString('vi-VN')} đ
                 </span>

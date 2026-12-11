@@ -1,5 +1,11 @@
 const pool = require('../config/db');
 const { sendSystemNotificationToCustomer } = require('./messageController');
+const {
+  fetchDraftContext,
+  resolveDraftConflict,
+  clearDraftContextForOrder
+} = require('../services/draftContextService');
+const { normalizeVnPhone, syncCustomerPhoneInTx } = require('../services/customerPhoneSync');
 
 // GET /api/orders/catalog
 const getCatalog = async (req, res) => {
@@ -75,68 +81,175 @@ const getCatalog = async (req, res) => {
   return res.json({ success: true, count: 0, data: [] });
 };
 
-// GET /api/orders/draft/:customerId?channel=facebook|zalo
+// Truy vấn đơn Silver mới nhất của khách (ưu tiên draft)
+const queryLatestSilverOrder = async (customerId, channel) => {
+  if (!customerId) return null;
+  const params = [customerId];
+  let channelClause = '';
+  if (channel) {
+    params.push(channel);
+    channelClause = `AND o.source_channel = $${params.length}`;
+  }
+  const { rows } = await pool.query(`
+    SELECT
+      o.id,
+      o.order_code,
+      o.source_channel,
+      o.customer_id,
+      o.status,
+      o.shipping_name,
+      o.shipping_phone,
+      o.shipping_address,
+      o.shipping_city,
+      o.total_amount,
+      o.vietship_order_id,
+      o.tracking_code,
+      o.note,
+      o.created_at,
+      COALESCE(
+        json_agg(
+          json_build_object(
+            'id', oi.id,
+            'sku', oi.sku,
+            'name', oi.product_name,
+            'product_name', oi.product_name,
+            'quantity', oi.quantity,
+            'unit_price', oi.price,
+            'price', oi.price,
+            'total_price', (oi.quantity * oi.price)
+          )
+        ) FILTER (WHERE oi.id IS NOT NULL),
+        '[]'::json
+      ) AS items
+    FROM orders o
+    LEFT JOIN order_items oi ON oi.order_id = o.id
+    WHERE o.customer_id = $1
+      ${channelClause}
+      AND o.status IN ('draft', 'processing', 'pushed_to_vietship')
+    GROUP BY o.id
+    ORDER BY
+      (CASE WHEN o.status = 'draft' THEN 0 ELSE 1 END),
+      COALESCE(o.updated_at, o.created_at) DESC
+    LIMIT 1;
+  `, params);
+  return rows[0] || null;
+};
+
+// GET /api/orders/draft-context?channel=facebook|zalo&sender_id=...&customer_id=...
+const getDraftContext = async (req, res) => {
+  const channel = req.query.channel ? String(req.query.channel).trim().toLowerCase() : null;
+  const senderId = req.query.sender_id ? String(req.query.sender_id).trim() : null;
+  const customerId = req.query.customer_id && req.query.customer_id !== 'null'
+    ? Number(req.query.customer_id)
+    : null;
+
+  try {
+    const [silverOrder, draftContext] = await Promise.all([
+      customerId ? queryLatestSilverOrder(customerId, channel) : Promise.resolve(null),
+      channel && senderId ? fetchDraftContext(channel, senderId) : Promise.resolve(null)
+    ]);
+    return res.json({ success: true, data: silverOrder, draft_context: draftContext });
+  } catch (err) {
+    console.error('[orderController] getDraftContext lỗi:', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// GET /api/orders/draft/:customerId?channel=facebook|zalo&sender_id=...
 const getDraftOrder = async (req, res) => {
   const { customerId } = req.params;
   const channel = req.query.channel ? String(req.query.channel).trim().toLowerCase() : null;
+  const senderId = req.query.sender_id ? String(req.query.sender_id).trim() : null;
 
   try {
-    const params = [customerId];
-    let channelClause = '';
-    if (channel) {
-      params.push(channel);
-      channelClause = `AND o.source_channel = $${params.length}`;
-    }
-
-    const { rows } = await pool.query(`
-      SELECT
-        o.id,
-        o.order_code,
-        o.source_channel,
-        o.status,
-        o.shipping_name,
-        o.shipping_phone,
-        o.shipping_address,
-        o.shipping_city,
-        o.total_amount,
-        o.vietship_order_id,
-        o.tracking_code,
-        o.note,
-        o.created_at,
-        COALESCE(
-          json_agg(
-            json_build_object(
-              'id', oi.id,
-              'sku', oi.sku,
-              'name', oi.product_name,
-              'product_name', oi.product_name,
-              'quantity', oi.quantity,
-              'unit_price', oi.price,
-              'price', oi.price,
-              'total_price', (oi.quantity * oi.price)
-            )
-          ) FILTER (WHERE oi.id IS NOT NULL),
-          '[]'::json
-        ) AS items
-      FROM orders o
-      LEFT JOIN order_items oi ON oi.order_id = o.id
-      WHERE o.customer_id = $1
-        ${channelClause}
-        AND o.status IN ('draft', 'processing', 'pushed_to_vietship')
-      GROUP BY o.id
-      ORDER BY
-        (CASE WHEN o.status = 'draft' THEN 0 ELSE 1 END),
-        COALESCE(o.updated_at, o.created_at) DESC
-      LIMIT 1;
-    `, params);
-
-    if (rows.length === 0) {
-      return res.json({ success: true, data: null });
-    }
-    res.json({ success: true, data: rows[0] });
+    const [silverOrder, draftContext] = await Promise.all([
+      queryLatestSilverOrder(customerId, channel),
+      channel && senderId ? fetchDraftContext(channel, senderId) : Promise.resolve(null)
+    ]);
+    return res.json({ success: true, data: silverOrder, draft_context: draftContext });
   } catch (err) {
     console.error('[orderController] getDraftOrder lỗi:', err.message);
-    res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// POST /api/orders/:orderId/apply-conflict — Áp dụng hoặc bỏ qua conflict SĐT/địa chỉ 1-click
+const applyDraftConflict = async (req, res) => {
+  const { orderId } = req.params;
+  const { field, value, city, channel, sender_id: senderId, dismiss_only: dismissOnly } = req.body || {};
+
+  if (!['phone', 'address'].includes(field)) {
+    return res.status(400).json({ success: false, error: 'Trường xung đột không hợp lệ (phone | address).' });
+  }
+  if (dismissOnly) {
+    const ctx = await resolveDraftConflict(channel, senderId, field, false);
+    return res.json({ success: true, dismissed: true, draft_context: ctx });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const ordRes = await client.query(
+      "SELECT id, order_code, source_channel, customer_id, shipping_name, shipping_phone, shipping_address, shipping_city FROM orders WHERE id = $1 AND status = 'draft' LIMIT 1;",
+      [orderId]
+    );
+    if (ordRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ success: false, error: 'Đơn hàng không còn ở trạng thái nháp.' });
+    }
+    const ord = ordRes.rows[0];
+    let finalCustomerId = ord.customer_id;
+    let mergeInfo = { merged: false, removedOldCustomer: false };
+
+    if (field === 'phone') {
+      const cleanPhone = normalizeVnPhone(value);
+      if (!cleanPhone || cleanPhone.length < 9) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ success: false, error: 'SĐT mới không hợp lệ.' });
+      }
+      mergeInfo = await syncCustomerPhoneInTx(client, {
+        orderId: ord.id,
+        oldCustomerId: ord.customer_id,
+        newPhone: cleanPhone,
+        shippingName: ord.shipping_name,
+        shippingAddress: ord.shipping_address,
+        shippingCity: ord.shipping_city,
+        sourceChannel: ord.source_channel,
+        phoneEdited: true
+      });
+      finalCustomerId = mergeInfo.customerId || ord.customer_id;
+    } else if (field === 'address') {
+      const newAddr = String(value || '').trim();
+      const newCity = city ? String(city).trim() : ord.shipping_city;
+      await client.query(
+        'UPDATE orders SET shipping_address = $1, shipping_city = $2, updated_at = NOW() WHERE id = $3;',
+        [newAddr, newCity, ord.id]
+      );
+      if (ord.customer_id) {
+        await client.query(
+          'UPDATE customers SET shipping_address = $1, shipping_city = $2, updated_at = NOW() WHERE id = $3;',
+          [newAddr, newCity, ord.customer_id]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    const updatedCtx = await resolveDraftConflict(channel || ord.source_channel, senderId, field, true);
+    const updatedOrder = await queryLatestSilverOrder(finalCustomerId, ord.source_channel);
+    return res.json({
+      success: true,
+      customer_id: finalCustomerId,
+      merged: mergeInfo.merged,
+      removed_old_customer: mergeInfo.removedOldCustomer,
+      data: updatedOrder,
+      draft_context: updatedCtx
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[orderController] applyDraftConflict lỗi:', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  } finally {
+    client.release();
   }
 };
 
@@ -193,6 +306,133 @@ const syncOrderWithVietshipAndNotify = async (orderRecord) => {
     vietship_error: vietshipResult && !vietshipResult.success ? vietshipResult.error : null,
     customer_notified: customerNotified
   };
+};
+
+// PUT /api/orders/:orderId/draft — Lưu thay đổi đơn nháp vào PostgreSQL (chưa chốt đơn)
+const saveDraftOrder = async (req, res) => {
+  const { orderId } = req.params;
+  const {
+    shipping_name,
+    shipping_phone,
+    shipping_address,
+    shipping_city,
+    note,
+    items
+  } = req.body || {};
+
+  const normalizedPhone = shipping_phone ? normalizeVnPhone(shipping_phone) : null;
+  if (shipping_phone && (!normalizedPhone || normalizedPhone.length < 9)) {
+    return res.status(400).json({ success: false, error: 'Số điện thoại nhận hàng không hợp lệ.' });
+  }
+
+  const client = await pool.connect();
+  let savedOrder = null;
+  let mergeInfo = { merged: false, removedOldCustomer: false };
+
+  try {
+    await client.query('BEGIN');
+
+    const prevRes = await client.query(
+      "SELECT id, customer_id, shipping_phone FROM orders WHERE id = $1 AND status = 'draft' LIMIT 1;",
+      [orderId]
+    );
+    if (prevRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ success: false, error: 'Đơn hàng không còn ở trạng thái nháp để lưu.' });
+    }
+    const prevPhone = String(prevRes.rows[0].shipping_phone || '').trim();
+    const phoneChanged = Boolean(normalizedPhone && normalizedPhone !== prevPhone);
+
+    const updateRes = await client.query(`
+      UPDATE orders
+      SET
+        shipping_name = COALESCE($1, shipping_name),
+        shipping_phone = COALESCE($2, shipping_phone),
+        shipping_address = COALESCE($3, shipping_address),
+        shipping_city = COALESCE($4, shipping_city),
+        note = COALESCE($5, note),
+        updated_at = NOW()
+      WHERE id = $6 AND status = 'draft'
+      RETURNING id, order_code, source_channel, customer_id, status,
+                shipping_name, shipping_phone, shipping_address, shipping_city,
+                total_amount, vietship_order_id, tracking_code, note, updated_at;
+    `, [
+      shipping_name || null,
+      normalizedPhone || null,
+      shipping_address || null,
+      shipping_city || null,
+      note !== undefined ? note : null,
+      orderId
+    ]);
+
+    savedOrder = updateRes.rows[0];
+
+    if (savedOrder.customer_id) {
+      mergeInfo = await syncCustomerPhoneInTx(client, {
+        orderId: savedOrder.id,
+        oldCustomerId: savedOrder.customer_id,
+        newPhone: savedOrder.shipping_phone,
+        shippingName: savedOrder.shipping_name,
+        shippingAddress: savedOrder.shipping_address,
+        shippingCity: savedOrder.shipping_city,
+        sourceChannel: savedOrder.source_channel,
+        phoneEdited: phoneChanged
+      });
+      if (mergeInfo.customerId) {
+        savedOrder.customer_id = mergeInfo.customerId;
+      }
+    }
+
+    if (items && Array.isArray(items) && items.length > 0) {
+      await client.query('DELETE FROM order_items WHERE order_id = $1', [orderId]);
+      for (const it of items) {
+        const qty = Math.max(1, Number(it.quantity || 1));
+        const price = Math.max(0, Number(it.unit_price ?? it.price ?? 250000));
+        await client.query(`
+          INSERT INTO order_items (order_id, sku, product_name, quantity, price)
+          VALUES ($1, $2, $3, $4, $5);
+        `, [
+          orderId,
+          it.sku || 'AW-HOOD-WWLH-L',
+          it.name || it.product_name || 'Walkerworld Logo Hoodie - Size L',
+          qty,
+          price
+        ]);
+      }
+
+      const sumRes = await client.query(
+        'SELECT COALESCE(SUM(quantity * price), 0) AS real_total FROM order_items WHERE order_id = $1;',
+        [orderId]
+      );
+      const realTotal = Number(sumRes.rows[0]?.real_total || savedOrder.total_amount);
+      await client.query('UPDATE orders SET total_amount = $1 WHERE id = $2;', [realTotal, orderId]);
+      savedOrder.total_amount = realTotal;
+    }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[orderController] saveDraftOrder lỗi:', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  } finally {
+    client.release();
+  }
+
+  // Xóa cache draft_ctx cũ trên Redis để lần mở lại hoặc tin nhắn mới dựng lại từ bản vừa lưu
+  await clearDraftContextForOrder(
+    pool,
+    savedOrder.source_channel,
+    savedOrder.customer_id,
+    req.body?.sender_id || null
+  );
+
+  const updatedOrder = await queryLatestSilverOrder(savedOrder.customer_id, savedOrder.source_channel);
+  return res.json({
+    success: true,
+    customer_id: savedOrder.customer_id,
+    merged: mergeInfo.merged,
+    data: updatedOrder || savedOrder
+  });
 };
 
 // POST /api/orders/:orderId/confirm
@@ -282,15 +522,21 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    // Đồng bộ địa chỉ đã chuẩn hóa ngược về bảng customers
+    // Đồng bộ SĐT & địa chỉ chuẩn ngược về bảng customers (hợp nhất an toàn nếu đổi SĐT)
     if (confirmedOrder.customer_id) {
-      await client.query(`
-        UPDATE customers
-        SET shipping_address = $1,
-            shipping_city = $2,
-            updated_at = NOW()
-        WHERE id = $3;
-      `, [finalAddr, finalCity, confirmedOrder.customer_id]);
+      const phoneSync = await syncCustomerPhoneInTx(client, {
+        orderId: confirmedOrder.id,
+        oldCustomerId: confirmedOrder.customer_id,
+        newPhone: finalPhone,
+        shippingName: confirmedOrder.shipping_name,
+        shippingAddress: finalAddr,
+        shippingCity: finalCity,
+        sourceChannel: confirmedOrder.source_channel,
+        phoneEdited: Boolean(shipping_phone)
+      });
+      if (phoneSync.customerId) {
+        confirmedOrder.customer_id = phoneSync.customerId;
+      }
     }
 
     // Cập nhật order_items trong cùng transaction nếu có chỉnh sửa
@@ -330,6 +576,14 @@ const confirmOrder = async (req, res) => {
   } finally {
     client.release();
   }
+
+  // Xóa phiên nháp Redis ngay sau khi chốt đơn thành công (F5)
+  await clearDraftContextForOrder(
+    pool,
+    confirmedOrder.source_channel,
+    confirmedOrder.customer_id,
+    req.body?.sender_id || null
+  );
 
   // Đẩy VietShip và nhắn mã vận đơn sau khi COMMIT
   const syncMeta = await syncOrderWithVietshipAndNotify(confirmedOrder);
@@ -383,7 +637,7 @@ const cancelOrder = async (req, res) => {
           note = CASE WHEN note IS NULL OR note = '' THEN $2 ELSE note || ' | ' || $2 END,
           updated_at = NOW()
       WHERE id = $1 AND status = 'draft'
-      RETURNING id, order_code, status, note, updated_at;
+      RETURNING id, order_code, source_channel, customer_id, status, note, updated_at;
     `, [orderId, `Đã hủy: ${reason}`]);
 
     if (rows.length === 0) {
@@ -393,6 +647,7 @@ const cancelOrder = async (req, res) => {
       });
     }
 
+    await clearDraftContextForOrder(pool, rows[0].source_channel, rows[0].customer_id, req.body?.sender_id || null);
     console.log(`[❌ CANCEL ORDER] Đã hủy đơn nháp ${rows[0].order_code}!`);
     return res.json({ success: true, data: rows[0] });
   } catch (err) {
@@ -614,7 +869,10 @@ module.exports = {
   getCatalog,
   getAllOrders,
   getGoldSummary,
+  getDraftContext,
   getDraftOrder,
+  applyDraftConflict,
+  saveDraftOrder,
   confirmOrder,
   cancelOrder,
   retryPushVietship

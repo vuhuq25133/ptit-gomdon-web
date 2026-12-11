@@ -213,13 +213,13 @@ export default function OrdersDashboard() {
       } else {
         setToast({
           type: 'warning',
-          text: `Chưa đẩy được đơn #${orderId}: ${json.vietship_error || json.error || 'Kiểm tra dịch vụ VietShip Mock (Port 8001)'}`
+          text: `Chưa đẩy được đơn #${orderId}: ${json.vietship_error || json.error || 'Không thể kết nối VietShip.'}`
         })
       }
     } catch {
       setToast({
         type: 'warning',
-        text: 'Mất kết nối tới Backend khi đẩy VietShip.'
+        text: 'Không thể kết nối máy chủ khi đẩy VietShip.'
       })
     } finally {
       setPushingOrderId(null)
@@ -287,7 +287,7 @@ export default function OrdersDashboard() {
               </span>
             </div>
             <p className="font-mono text-[10px] text-zinc-500 truncate">
-              view: v_sync_audit_summary
+              Lịch sử đồng bộ vận đơn
             </p>
           </CardContent>
         </Card>
@@ -310,7 +310,7 @@ export default function OrdersDashboard() {
               </span>
             </div>
             <p className="font-mono text-[10px] text-zinc-500 truncate">
-              view: v_chat_conversion_rate
+              Tỷ lệ hội thoại thành đơn
             </p>
           </CardContent>
         </Card>
@@ -321,7 +321,7 @@ export default function OrdersDashboard() {
               <Layers className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
               PHÂN BỔ 5 KÊNH
             </CardTitle>
-            <span className="font-mono text-[10px] text-zinc-500">v_orders_by_channel</span>
+            <span className="font-mono text-[10px] text-zinc-500">5 nguồn bán</span>
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-1.5">
@@ -399,10 +399,10 @@ export default function OrdersDashboard() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tất cả trạng thái</SelectItem>
-                <SelectItem value="draft">Đơn nháp (draft)</SelectItem>
-                <SelectItem value="processing">Chờ đẩy kho (processing)</SelectItem>
+                <SelectItem value="draft">Đơn nháp</SelectItem>
+                <SelectItem value="processing">Chờ đẩy kho</SelectItem>
                 <SelectItem value="pushed_to_vietship">Đã đẩy VietShip</SelectItem>
-                <SelectItem value="cancelled">Đã hủy (cancelled)</SelectItem>
+                <SelectItem value="cancelled">Đã hủy</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -442,7 +442,7 @@ export default function OrdersDashboard() {
               {orders.length}
             </Badge>
           </div>
-          <span className="font-mono text-[10px] text-zinc-500">CLICK DÒNG ĐỂ XEM CHI TIẾT · AUTO-SYNC 5S</span>
+          <span className="font-mono text-[10px] text-zinc-500">Chọn dòng để xem chi tiết · Tự cập nhật 5s</span>
         </div>
 
         <div className="flex-1 overflow-auto">

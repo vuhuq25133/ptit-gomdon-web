@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Search, RefreshCw, X, Phone, ArrowUpRight, Inbox, WifiOff } from 'lucide-react'
+import { Search, RefreshCw, X, Phone, ArrowUpRight, Inbox, WifiOff, Clock, CheckCircle2, Truck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -27,10 +27,11 @@ export type ConversationItem = {
 
 type Props = {
   activeConvId: number | null
+  refreshTick?: number
   onSelect: (convId: number, customerId: number | null, convData?: ConversationItem) => void
 }
 
-export default function ConversationList({ activeConvId, onSelect }: Props) {
+export default function ConversationList({ activeConvId, refreshTick = 0, onSelect }: Props) {
   const [conversations, setConversations] = useState<ConversationItem[]>(() => loadCachedConversations())
   const [loading, setLoading] = useState<boolean>(true)
   const [isOfflineCache, setIsOfflineCache] = useState<boolean>(false)
@@ -71,6 +72,10 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
     const interval = setInterval(fetchConversations, 4000)
     return () => clearInterval(interval)
   }, [])
+
+  useEffect(() => {
+    if (refreshTick > 0) fetchConversations()
+  }, [refreshTick])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -162,7 +167,7 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 font-mono text-[10px]">
             <WifiOff className="w-3 h-3 shrink-0" strokeWidth={1.75} />
             <span className="truncate">
-              {conversations.length > 0 ? 'Offline · Chat thật gần nhất' : 'Mất kết nối Backend (4000)'}
+              {conversations.length > 0 ? 'Ngoại tuyến · Dữ liệu gần nhất' : 'Mất kết nối máy chủ'}
             </span>
           </div>
         )}
@@ -205,11 +210,11 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
               Tất cả
             </TabsTrigger>
             <TabsTrigger value="draft" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              <Clock className="w-2.5 h-2.5 text-amber-400 shrink-0" strokeWidth={2} />
               Chờ chốt
             </TabsTrigger>
             <TabsTrigger value="processing" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" strokeWidth={2} />
               Đã chốt
             </TabsTrigger>
             <TabsTrigger value="no_order" className="px-1 py-0.5 text-[10px] data-[state=active]:bg-[#1D2026] data-[state=active]:text-zinc-100">
@@ -246,7 +251,7 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
             </p>
             {conversations.length === 0 && (
               <p className="text-[11px] text-zinc-500">
-                Hãy bật Backend BFF (Port 4000) để đồng bộ dữ liệu thật.
+                Đang chờ kết nối máy chủ để đồng bộ hội thoại.
               </p>
             )}
           </div>
@@ -279,12 +284,20 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
                       }}
                     />
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full text-white flex items-center justify-center text-[9px] font-mono font-bold ring-2 ring-[#111215] ${
+                      className={`absolute -bottom-0.5 -right-0.5 w-[17px] h-[17px] rounded-full text-white flex items-center justify-center ring-2 ring-[#111215] ${
                         item.channel === 'zalo' ? 'bg-[#0068FF]' : 'bg-[#1877F2]'
                       }`}
                       title={item.channel === 'zalo' ? 'Kênh Zalo' : 'Kênh Facebook Messenger'}
                     >
-                      {item.channel === 'zalo' ? 'Z' : 'f'}
+                      {item.channel === 'zalo' ? (
+                        <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M6.5 6.5h11l-11 11h11" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="currentColor" aria-hidden="true">
+                          <path d="M12 2C6.48 2 2 6.14 2 11.25c0 2.9 1.45 5.49 3.72 7.18V22l3.4-1.87c.9.25 1.87.39 2.88.39 5.52 0 10-4.14 10-9.27S17.52 2 12 2zm1.06 12.46l-2.55-2.72-4.97 2.72 5.47-5.81 2.61 2.72 4.91-2.72-5.47 5.81z" />
+                        </svg>
+                      )}
                     </span>
                   </div>
 
@@ -315,18 +328,18 @@ export default function ConversationList({ activeConvId, onSelect }: Props) {
 
                     <div className="flex items-center justify-between mt-1.5 text-[10px]">
                       {item.order_status === 'draft' ? (
-                        <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                          <Clock className="w-3 h-3 text-amber-400 shrink-0" strokeWidth={2} />
                           Đơn nháp
                         </span>
                       ) : item.order_status === 'pushed_to_vietship' ? (
-                        <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                          <Truck className="w-3 h-3 text-emerald-400 shrink-0" strokeWidth={2} />
                           Đã đẩy VietShip
                         </span>
                       ) : item.order_status === 'processing' ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#38C6DF] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#38C6DF]" />
+                        <span className="inline-flex items-center gap-1 text-[#38C6DF] font-medium">
+                          <CheckCircle2 className="w-3 h-3 text-[#38C6DF] shrink-0" strokeWidth={2} />
                           Đã chốt đơn
                         </span>
                       ) : (

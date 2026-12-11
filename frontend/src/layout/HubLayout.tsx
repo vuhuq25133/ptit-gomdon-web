@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { MessageSquare, Package, PanelLeft, PanelRight } from 'lucide-react'
+import { MessageSquare, Package, PanelLeft, PanelRight, Radio } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -157,8 +157,8 @@ export default function HubLayout({
           {/* Cụm Phải: Live Badge + Toggle Right Sidebar */}
           <div className="flex items-center gap-2 shrink-0 min-w-[40px] justify-end">
             <Badge variant="secondary" className="hidden xl:inline-flex py-1 px-2.5 text-zinc-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              SYNC LIVE
+              <Radio className="w-3 h-3 text-emerald-400" strokeWidth={2} />
+              TRỰC TUYẾN
             </Badge>
 
             {activeTab === 'chat' && (
