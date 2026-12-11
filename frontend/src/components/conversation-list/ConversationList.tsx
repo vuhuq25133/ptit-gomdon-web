@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { MessengerIcon, ZaloIcon } from '@/components/ui/ChannelIcon'
 import { loadCachedConversations, saveCachedConversations } from '@/utils/realtimeCache'
 
 export type ConversationItem = {
@@ -266,11 +267,10 @@ export default function ConversationList({ activeConvId, refreshTick = 0, onSele
               <div
                 key={item.id}
                 onClick={() => onSelect(item.id, item.customer_id, item)}
-                className={`relative px-2.5 py-2.5 rounded-lg cursor-pointer transition-colors group border ${
-                  isSelected
-                    ? 'bg-[#17191D] border-[#0E8FA6]/45'
-                    : 'bg-transparent border-transparent hover:bg-[#15171B] hover:border-white/[0.06]'
-                }`}
+                className={`relative px-2.5 py-2.5 rounded-lg cursor-pointer transition-colors group border ${isSelected
+                  ? 'bg-[#17191D] border-[#0E8FA6]/45'
+                  : 'bg-transparent border-transparent hover:bg-[#15171B] hover:border-white/[0.06]'
+                  }`}
               >
                 {isSelected && (
                   <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-[#0E8FA6]" />
@@ -283,23 +283,18 @@ export default function ConversationList({ activeConvId, refreshTick = 0, onSele
                       alt={item.customer_name}
                       className="w-9 h-9 rounded-full object-cover border border-white/[0.12] bg-[#17191D]"
                       onError={(e) => {
-                        ;(e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/bottts/svg?seed=${item.channel_conversation_id}`
+                        ; (e.target as HTMLImageElement).src = `https://api.dicebear.com/7.x/bottts/svg?seed=${item.channel_conversation_id}`
                       }}
                     />
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-[17px] h-[17px] rounded-full text-white flex items-center justify-center ring-2 ring-[#111215] ${
-                        item.channel === 'zalo' ? 'bg-[#0068FF]' : 'bg-[#1877F2]'
-                      }`}
+                      className={`absolute -bottom-0.5 -right-0.5 w-[19px] h-[19px] rounded-full text-white flex items-center justify-center ring-2 ring-[#111215] ${item.channel === 'zalo' ? 'bg-[#0068FF]' : 'bg-[#0084FF]'
+                        }`}
                       title={item.channel === 'zalo' ? 'Kênh Zalo' : 'Kênh Facebook Messenger'}
                     >
                       {item.channel === 'zalo' ? (
-                        <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M6.5 6.5h11l-11 11h11" />
-                        </svg>
+                        <ZaloIcon className="w-3.5 h-auto text-white" />
                       ) : (
-                        <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="currentColor" aria-hidden="true">
-                          <path d="M12 2C6.48 2 2 6.14 2 11.25c0 2.9 1.45 5.49 3.72 7.18V22l3.4-1.87c.9.25 1.87.39 2.88.39 5.52 0 10-4.14 10-9.27S17.52 2 12 2zm1.06 12.46l-2.55-2.72-4.97 2.72 5.47-5.81 2.61 2.72 4.91-2.72-5.47 5.81z" />
-                        </svg>
+                        <MessengerIcon className="w-3 h-3 text-white" />
                       )}
                     </span>
                   </div>
@@ -307,9 +302,8 @@ export default function ConversationList({ activeConvId, refreshTick = 0, onSele
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1.5">
                       <h3
-                        className={`text-[12.5px] font-medium truncate ${
-                          isSelected ? 'text-white' : 'text-zinc-200'
-                        }`}
+                        className={`text-[12.5px] font-medium truncate ${isSelected ? 'text-white' : 'text-zinc-200'
+                          }`}
                       >
                         {item.customer_name}
                       </h3>

@@ -11,6 +11,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { MessengerIcon, ZaloIcon } from '@/components/ui/ChannelIcon'
 import { VIETNAM_PROVINCES_34 } from './orderPanelTypes'
 
 type Props = {
@@ -96,9 +97,17 @@ export default function OrderShippingForm({
             <MapPin className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
             <span>THÔNG TIN GIAO HÀNG</span>
           </div>
-          <Badge variant="secondary" className="uppercase tracking-wider">
-            {sourceChannel === 'zalo' ? 'Zalo' : sourceChannel === 'landing_page' ? 'Landing' : 'Facebook'}
-          </Badge>
+          {sourceChannel === 'zalo' ? (
+            <span className="inline-flex items-center justify-center h-5 px-1.5 rounded bg-[#17191D] border border-white/[0.10]" title="Kênh Zalo">
+              <ZaloIcon className="h-3 w-auto text-[#0068FF]" />
+            </span>
+          ) : sourceChannel === 'landing_page' ? (
+            <Badge variant="secondary" className="uppercase tracking-wider">Landing</Badge>
+          ) : (
+            <span className="inline-flex items-center justify-center h-5 px-1.5 rounded bg-[#17191D] border border-white/[0.10]" title="Kênh Facebook Messenger">
+              <MessengerIcon className="w-3.5 h-3.5 text-[#0084FF]" />
+            </span>
+          )}
         </div>
 
         <div className="space-y-2 text-xs">

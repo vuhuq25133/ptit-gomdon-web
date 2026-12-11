@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { MessengerIcon, ZaloIcon } from '@/components/ui/ChannelIcon'
 import type { ConversationItem } from '@/components/conversation-list/ConversationList'
 import { loadCachedMessages, saveCachedMessages } from '@/utils/realtimeCache'
 
@@ -161,9 +162,21 @@ export default function MessageThread({ conversationId, activeConversation }: Pr
               <h2 className="font-display text-sm font-semibold text-zinc-100 truncate">
                 {activeConversation?.customer_name || `Khách hàng #${conversationId}`}
               </h2>
-              <Badge variant={isZalo ? 'teal' : 'secondary'} className="uppercase tracking-wider shrink-0">
-                {isZalo ? 'Zalo' : 'Messenger'}
-              </Badge>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex items-center justify-center shrink-0 h-6 px-2 rounded-md bg-[#17191D] border border-white/[0.10]"
+                    title={isZalo ? 'Kênh Zalo' : 'Kênh Messenger'}
+                  >
+                    {isZalo ? (
+                      <ZaloIcon className="h-3.5 w-auto text-[#0068FF]" />
+                    ) : (
+                      <MessengerIcon className="w-4 h-4 text-[#0084FF]" />
+                    )}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{isZalo ? 'Kênh Zalo' : 'Kênh Facebook Messenger'}</TooltipContent>
+              </Tooltip>
             </div>
             <div className="flex items-center gap-2 font-mono text-[10.5px] text-zinc-500 truncate mt-0.5">
               <span className="truncate">
