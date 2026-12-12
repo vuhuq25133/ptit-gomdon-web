@@ -3,9 +3,9 @@ require('dotenv').config();
 
 const pool = new Pool({
   host: process.env.PG_HOST || '127.0.0.1',
-  port: parseInt(process.env.PG_PORT || '5432'),
+  port: parseInt(process.env.PG_PORT || '5432', 10),
   user: process.env.PG_USER || 'postgres',
-  password: process.env.PG_PASSWORD || 'StrongPassword@2026',
+  password: process.env.PG_PASSWORD || '',
   database: process.env.PG_DATABASE || 'gomdon_db',
   max: 10,                // Tối đa 10 kết nối đồng thời
   idleTimeoutMillis: 30000,

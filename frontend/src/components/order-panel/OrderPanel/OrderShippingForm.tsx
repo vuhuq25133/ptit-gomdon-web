@@ -129,8 +129,8 @@ export default function OrderShippingForm({
               value={shippingPhone}
               disabled={!isDraft}
               onChange={(e) => onChangePhone(e.target.value)}
-              placeholder="Nhập SĐT nhận hàng (10 số)..."
-              className="font-mono font-semibold text-[#38C6DF]"
+              placeholder="Nhập SĐT nhận hàng ..."
+              className="font-mono font-semibold text-[#99ffcc]"
             />
           </div>
 

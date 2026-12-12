@@ -1,4 +1,4 @@
-import { Boxes, Clock, Truck, Loader2, AlertTriangle } from 'lucide-react'
+import { Boxes, Clock, Truck, Loader2, AlertTriangle, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatCountdown, type BatchSummary } from './orderDashboardShared'
@@ -8,6 +8,7 @@ type Props = {
   fallbackPendingCount: number
   countdownSec: number
   dispatchingBatch: boolean
+  canDispatch: boolean
   onDispatchBatch: () => void
 }
 
@@ -16,6 +17,7 @@ export default function BatchControlBar({
   fallbackPendingCount,
   countdownSec,
   dispatchingBatch,
+  canDispatch,
   onDispatchBatch
 }: Props) {
   const schedule = batchSummary?.schedule
@@ -92,15 +94,21 @@ export default function BatchControlBar({
           </div>
         </div>
 
-        {/* Cụm Phải: Nút đẩy đợt thủ công */}
+        {/* Cụm Phải: Nút đẩy đợt thủ công (khóa với vai trò staff) */}
         <Button
           type="button"
           size="sm"
           onClick={onDispatchBatch}
-          disabled={dispatchingBatch || (batchSummary?.pending_orders ?? 0) === 0}
+          disabled={!canDispatch || dispatchingBatch || (batchSummary?.pending_orders ?? 0) === 0}
+          title={!canDispatch ? 'Chỉ Quản trị viên (admin) mới có quyền gom & đẩy đợt' : undefined}
           className="shrink-0"
         >
-          {dispatchingBatch ? (
+          {!canDispatch ? (
+            <>
+              <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Chỉ Admin đẩy đợt</span>
+            </>
+          ) : dispatchingBatch ? (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
               <span>Đang gom & đẩy đợt...</span>

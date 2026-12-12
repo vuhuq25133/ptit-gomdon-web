@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table'
+import { useAuth } from '@/providers/AuthProvider'
 import BatchControlBar from './BatchControlBar'
 import OrderDetailDialog from './OrderDetailDialog'
 import {
@@ -45,6 +46,7 @@ import {
 } from './orderDashboardShared'
 
 export default function OrdersDashboard() {
+  const { isAdmin, refreshSession } = useAuth()
   const [orders, setOrders] = useState<UnifiedOrder[]>([])
   const [gold, setGold] = useState<GoldSummary | null>(null)
   const [batchSummary, setBatchSummary] = useState<BatchSummary | null>(null)
@@ -72,6 +74,10 @@ export default function OrdersDashboard() {
         fetch('/api/orders/gold-summary'),
         fetch('/api/orders/batch/summary').catch(() => null)
       ])
+      if (ordersRes.status === 401 || goldRes.status === 401) {
+        void refreshSession()
+        return
+      }
       const [ordersJson, goldJson] = await Promise.all([ordersRes.json(), goldRes.json()])
       if (ordersJson?.success && Array.isArray(ordersJson.data)) setOrders(ordersJson.data)
       if (goldJson?.success && goldJson.data) setGold(goldJson.data)
@@ -87,7 +93,24 @@ export default function OrdersDashboard() {
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [channelFilter, statusFilter, searchQuery])
+  }, [channelFilter, statusFilter, searchQuery, refreshSession])
+
+  const handleOpenOrderDetail = useCallback(async (ord: UnifiedOrder) => {
+    setSelectedOrder(ord)
+    try {
+      const res = await fetch(`/api/orders/${ord.id}`)
+      if (res.status === 401) {
+        void refreshSession()
+        return
+      }
+      const json = await res.json()
+      if (json?.success && json.data) {
+        setSelectedOrder((prev) => (prev && prev.id === ord.id ? json.data : prev))
+      }
+    } catch {
+      // Giữ nguyên dữ liệu tóm tắt nếu mạng tạm gián đoạn
+    }
+  }, [refreshSession])
 
   useEffect(() => {
     fetchData(false)
@@ -265,6 +288,7 @@ export default function OrdersDashboard() {
         fallbackPendingCount={gold?.totals.processing_orders ?? 0}
         countdownSec={countdownSec}
         dispatchingBatch={dispatchingBatch}
+        canDispatch={isAdmin}
         onDispatchBatch={handleDispatchBatch}
       />
 
@@ -364,7 +388,7 @@ export default function OrdersDashboard() {
                 {orders.map((ord) => {
                   const chMeta = CHANNEL_META[ord.source_channel] || { label: ord.source_channel, dotCls: 'bg-zinc-400' }
                   return (
-                    <TableRow key={ord.id} onClick={() => setSelectedOrder(ord)} className="cursor-pointer">
+                    <TableRow key={ord.id} onClick={() => void handleOpenOrderDetail(ord)} className="cursor-pointer">
                       <TableCell className="whitespace-nowrap">
                         <p className="font-mono font-medium text-[#38C6DF] text-[11px]">{ord.order_code}</p>
                         <p className="font-mono text-[10px] text-zinc-500 mt-0.5 tabular-nums">

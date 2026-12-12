@@ -1,6 +1,5 @@
 const pool = require('../../config/db');
-
-const mwBaseUrl = () => process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
+const { getMiddlewareBaseUrl, buildMiddlewareHeaders } = require('../../services/middlewareClient');
 
 // POST /api/orders/:orderId/express-push (alias /:orderId/push-vietship) — Đẩy Hỏa tốc ngoài khung giờ Cut-off
 const expressPushOrder = async (req, res) => {
@@ -22,9 +21,9 @@ const expressPushOrder = async (req, res) => {
     const orderRecord = rows[0];
     let result = { success: false, error: 'Chưa kết nối Middleware/VietShip' };
     try {
-      const resp = await fetch(`${mwBaseUrl()}/internal/orders/${encodeURIComponent(orderRecord.order_code)}/express-push`, {
+      const resp = await fetch(`${getMiddlewareBaseUrl()}/internal/orders/${encodeURIComponent(orderRecord.order_code)}/express-push`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildMiddlewareHeaders({ 'Content-Type': 'application/json' }),
         signal: AbortSignal.timeout(5000)
       });
       result = await resp.json();
@@ -58,7 +57,10 @@ const expressPushOrder = async (req, res) => {
 // GET /api/orders/batch/summary — Tóm tắt các đơn MXH chờ gom đợt & dự kiến gộp kiện
 const getPendingBatchSummary = async (_req, res) => {
   try {
-    const resp = await fetch(`${mwBaseUrl()}/internal/batches/pending-summary`, { signal: AbortSignal.timeout(4000) });
+    const resp = await fetch(`${getMiddlewareBaseUrl()}/internal/batches/pending-summary`, {
+      headers: buildMiddlewareHeaders(),
+      signal: AbortSignal.timeout(4000)
+    });
     return res.status(resp.status).json(await resp.json());
   } catch (err) {
     return res.status(503).json({ success: false, error: `Chưa kết nối dịch vụ gom đợt (${err.message})` });
@@ -68,9 +70,9 @@ const getPendingBatchSummary = async (_req, res) => {
 // POST /api/orders/batch/dispatch — Kích hoạt Gom & Đẩy đợt vận chuyển ngay
 const dispatchPendingBatch = async (req, res) => {
   try {
-    const resp = await fetch(`${mwBaseUrl()}/internal/batches/dispatch`, {
+    const resp = await fetch(`${getMiddlewareBaseUrl()}/internal/batches/dispatch`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildMiddlewareHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ trigger: req.body?.trigger || 'manual' }),
       signal: AbortSignal.timeout(10000)
     });

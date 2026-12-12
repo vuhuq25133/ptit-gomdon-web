@@ -1,10 +1,11 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { MessageSquare, Package, PanelLeft, PanelRight, Radio } from 'lucide-react'
+import { LogOut, MessageSquare, Package, PanelLeft, PanelRight, Radio, ShieldCheck, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useAuth } from '@/providers/AuthProvider'
 
 type HubLayoutProps = {
   activeTab: 'chat' | 'orders'
@@ -26,6 +27,7 @@ export default function HubLayout({
   ordersView,
   hasDraftOrder = false
 }: HubLayoutProps) {
+  const { user, isAdmin, logout } = useAuth()
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
   )
@@ -77,7 +79,7 @@ export default function HubLayout({
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
       <div className="flex flex-col w-full h-full min-w-0">
         {/* Header toàn trang */}
         <header className="flex items-center justify-between gap-3 px-3 h-12 bg-[#0D0E11] border-b border-white/[0.08] shrink-0 select-none">
@@ -89,7 +91,7 @@ export default function HubLayout({
                   <TooltipTrigger asChild>
                     <Button
                       type="button"
-                      variant={leftOpen ? 'active' : 'ghost'}
+                      variant={leftOpen ? 'secondary' : 'ghost'}
                       size="sm"
                       onClick={toggleLeft}
                       aria-label="Đóng mở danh sách hội thoại"
@@ -124,8 +126,24 @@ export default function HubLayout({
                 </svg>
               </div>
               <div className="min-w-0 leading-tight">
-                <div className="font-display text-[13px] font-semibold tracking-[0.14em] uppercase text-zinc-100 truncate">
-                  GOMDON HUB
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-[13px] font-semibold tracking-[0.14em] uppercase text-zinc-100 truncate">
+                    GOMDON HUB
+                  </span>
+                  {user && (
+                    <Badge
+                      variant="secondary"
+                      className="hidden sm:inline-flex py-0.5 px-2 text-[10px] gap-1 text-zinc-300 shrink-0"
+                      title={user.display_name}
+                    >
+                      {isAdmin ? (
+                        <ShieldCheck className="w-3 h-3 text-zinc-400" strokeWidth={1.85} />
+                      ) : (
+                        <User className="w-3 h-3 text-zinc-400" strokeWidth={1.85} />
+                      )}
+                      <span className="font-mono uppercase">{user.role}</span>
+                    </Badge>
+                  )}
                 </div>
                 <div className="hidden md:block font-mono text-[9px] tracking-[0.14em] uppercase text-zinc-500 truncate">
                   FACEBOOK · ZALO · MULTICHANNEL
@@ -154,19 +172,39 @@ export default function HubLayout({
             </TabsList>
           </Tabs>
 
-          {/* Cụm Phải: Live Badge + Toggle Right Sidebar */}
+          {/* Cụm Phải: Trạng thái + Đăng xuất + Toggle Right Sidebar */}
           <div className="flex items-center gap-2 shrink-0 min-w-[40px] justify-end">
             <Badge variant="secondary" className="hidden xl:inline-flex py-1 px-2.5 text-zinc-400">
               <Radio className="w-3 h-3 text-emerald-400" strokeWidth={2} />
               TRỰC TUYẾN
             </Badge>
 
+            {user && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void logout()}
+                    aria-label="Đăng xuất"
+                    className="px-2 text-zinc-400 hover:text-zinc-100"
+                  >
+                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Đăng xuất ({user.username})
+                </TooltipContent>
+              </Tooltip>
+            )}
+
             {activeTab === 'chat' && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     type="button"
-                    variant={rightOpen ? 'active' : 'ghost'}
+                    variant={rightOpen ? 'secondary' : 'ghost'}
                     size="sm"
                     onClick={toggleRight}
                     aria-label="Đóng mở phiếu đơn hàng"

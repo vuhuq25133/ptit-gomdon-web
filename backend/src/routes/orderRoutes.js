@@ -1,7 +1,9 @@
 const express = require('express');
+const { requireAdmin } = require('../middleware/authMiddleware');
 const {
   getCatalog,
   getAllOrders,
+  getOrderDetail,
   getGoldSummary,
   getDraftContext,
   getDraftOrder,
@@ -20,9 +22,10 @@ router.get('/', getAllOrders);
 router.get('/gold-summary', getGoldSummary);
 router.get('/catalog', getCatalog);
 router.get('/batch/summary', getPendingBatchSummary);
-router.post('/batch/dispatch', dispatchPendingBatch);
+router.post('/batch/dispatch', requireAdmin, dispatchPendingBatch);
 router.get('/draft-context', getDraftContext);
 router.get('/draft/:customerId', getDraftOrder);
+router.get('/:orderId', getOrderDetail);
 router.post('/:orderId/apply-conflict', applyDraftConflict);
 router.put('/:orderId/draft', saveDraftOrder);
 router.post('/:orderId/confirm', confirmOrder);

@@ -6,6 +6,7 @@ const batchCtrl = require('./orderBatchController');
 module.exports = {
   getCatalog: queryCtrl.getCatalog,
   getAllOrders: queryCtrl.getAllOrders,
+  getOrderDetail: queryCtrl.getOrderDetail,
   getGoldSummary: queryCtrl.getGoldSummary,
   getDraftContext: queryCtrl.getDraftContext,
   getDraftOrder: queryCtrl.getDraftOrder,

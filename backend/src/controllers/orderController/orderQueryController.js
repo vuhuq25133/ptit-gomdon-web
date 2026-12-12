@@ -1,6 +1,7 @@
 const pool = require('../../config/db');
 const { ACTIVE_STATUSES_SQL, STOCK_EXCLUDED_STATUSES_SQL } = require('../../constants/orderStatus');
 const { fetchDraftContext } = require('../../services/draftContextService');
+const { maskPhone } = require('../../utils/maskPhone');
 
 const GOLD_VIEWS_SQL = `
   CREATE OR REPLACE VIEW v_orders_by_channel AS
@@ -205,7 +206,42 @@ const getAllOrders = async (req, res) => {
       ORDER BY COALESCE(o.updated_at, o.created_at) DESC
       LIMIT 200;
     `, params);
-    return res.json({ success: true, count: rows.length, data: rows });
+    // Che SĐT trên danh sách tổng để bảo vệ PII; chỉ hiện đủ khi mở chi tiết đơn (GET /api/orders/:orderId)
+    const maskedRows = rows.map((r) => (
+      r.shipping_phone ? { ...r, shipping_phone: maskPhone(r.shipping_phone) } : r
+    ));
+    return res.json({ success: true, count: maskedRows.length, data: maskedRows });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// GET /api/orders/:orderId — Chi tiết 1 đơn hàng (trả SĐT đầy đủ cho nhân viên đã đăng nhập)
+const getOrderDetail = async (req, res) => {
+  const orderId = Number(req.params.orderId);
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return res.status(400).json({ success: false, error: 'Mã đơn hàng không hợp lệ.' });
+  }
+  try {
+    const { rows } = await pool.query(`
+      SELECT
+        o.id, o.order_code, o.source_channel, o.source_order_id, o.customer_id, o.status,
+        o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
+        o.total_amount, o.vietship_order_id, o.tracking_code, o.note, o.created_at, o.updated_at,
+        COALESCE(
+          json_agg(json_build_object('id', oi.id, 'sku', oi.sku, 'name', oi.product_name, 'quantity', oi.quantity, 'unit_price', oi.price))
+          FILTER (WHERE oi.id IS NOT NULL), '[]'::json
+        ) AS items
+      FROM orders o
+      LEFT JOIN order_items oi ON oi.order_id = o.id
+      WHERE o.id = $1
+      GROUP BY o.id
+      LIMIT 1;
+    `, [orderId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy đơn hàng.' });
+    }
+    return res.json({ success: true, data: rows[0] });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -289,5 +325,6 @@ module.exports = {
   getDraftContext,
   getDraftOrder,
   getAllOrders,
+  getOrderDetail,
   getGoldSummary
 };

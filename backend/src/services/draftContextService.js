@@ -1,11 +1,12 @@
-const MW_URL = () => process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
+const { getMiddlewareBaseUrl, buildMiddlewareHeaders } = require('./middlewareClient');
 
 // Đọc phiên nháp tư vấn từ Redis qua Middleware (best-effort, không làm sập BFF)
 const fetchDraftContext = async (channel, senderId) => {
   if (!channel || !senderId) return null;
   try {
     const qs = `channel=${encodeURIComponent(channel)}&sender_id=${encodeURIComponent(senderId)}`;
-    const res = await fetch(`${MW_URL()}/internal/draft-context?${qs}`, {
+    const res = await fetch(`${getMiddlewareBaseUrl()}/internal/draft-context?${qs}`, {
+      headers: buildMiddlewareHeaders(),
       signal: AbortSignal.timeout(1500)
     });
     if (!res.ok) return null;
@@ -21,8 +22,9 @@ const clearDraftContext = async (channel, senderId) => {
   if (!channel || !senderId) return false;
   try {
     const qs = `channel=${encodeURIComponent(channel)}&sender_id=${encodeURIComponent(senderId)}`;
-    await fetch(`${MW_URL()}/internal/draft-context?${qs}`, {
+    await fetch(`${getMiddlewareBaseUrl()}/internal/draft-context?${qs}`, {
       method: 'DELETE',
+      headers: buildMiddlewareHeaders(),
       signal: AbortSignal.timeout(1500)
     });
     return true;
@@ -35,9 +37,9 @@ const clearDraftContext = async (channel, senderId) => {
 const resolveDraftConflict = async (channel, senderId, field, applyValue = false) => {
   if (!channel || !senderId || !field) return null;
   try {
-    const res = await fetch(`${MW_URL()}/internal/draft-context/resolve-conflict`, {
+    const res = await fetch(`${getMiddlewareBaseUrl()}/internal/draft-context/resolve-conflict`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildMiddlewareHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ channel, sender_id: String(senderId), field, apply_value: Boolean(applyValue) }),
       signal: AbortSignal.timeout(1500)
     });
