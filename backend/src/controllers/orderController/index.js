@@ -1,13 +1,14 @@
-// Facade gộp export cho orderRoutes & bộ test (tách riêng Query, Mutation và Batch)
+// Facade gộp export cho orderRoutes & bộ test (tách riêng Query, Analytics, Mutation và Batch)
 const queryCtrl = require('./orderQueryController');
+const analyticsCtrl = require('./orderAnalyticsController');
 const mutationCtrl = require('./orderMutationController');
 const batchCtrl = require('./orderBatchController');
 
 module.exports = {
-  getCatalog: queryCtrl.getCatalog,
+  getCatalog: analyticsCtrl.getCatalog,
+  getGoldSummary: analyticsCtrl.getGoldSummary,
   getAllOrders: queryCtrl.getAllOrders,
   getOrderDetail: queryCtrl.getOrderDetail,
-  getGoldSummary: queryCtrl.getGoldSummary,
   getDraftContext: queryCtrl.getDraftContext,
   getDraftOrder: queryCtrl.getDraftOrder,
   applyDraftConflict: mutationCtrl.applyDraftConflict,

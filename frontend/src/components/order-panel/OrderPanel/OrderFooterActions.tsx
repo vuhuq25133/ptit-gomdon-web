@@ -6,7 +6,9 @@ import {
   Clock,
   Save,
   Zap,
-  Loader2
+  Loader2,
+  Package,
+  Lock
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +29,7 @@ type Props = {
   isProcessing: boolean
   isDispatching: boolean
   isPushedVietship: boolean
+  canExpressPush: boolean
   isModified: boolean
   hasStockOverflow: boolean
   savingDraft: boolean
@@ -49,6 +52,7 @@ export default function OrderFooterActions({
   isProcessing,
   isDispatching,
   isPushedVietship,
+  canExpressPush,
   isModified,
   hasStockOverflow,
   savingDraft,
@@ -132,12 +136,39 @@ export default function OrderFooterActions({
         ) : isPushedVietship ? (
           <div className="w-full py-2.5 px-3 rounded-lg bg-[#0E1916] border border-emerald-500/25 text-emerald-300 text-xs text-center space-y-1">
             <div className="font-medium flex items-center justify-center gap-1.5">
-              <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Đã đẩy VietShip ({order.tracking_code || order.order_code})</span>
+              {order.status === 'delivered' ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Đã giao thành công ({order.tracking_code || order.order_code})</span>
+                </>
+              ) : order.status === 'shipping' ? (
+                <>
+                  <Truck className="w-3.5 h-3.5 text-[#38C6DF]" strokeWidth={1.75} />
+                  <span className="text-[#38C6DF]">Đang giao hàng ({order.tracking_code || order.order_code})</span>
+                </>
+              ) : order.status === 'packed' ? (
+                <>
+                  <Package className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>VietShip đã đóng gói ({order.tracking_code || order.order_code})</span>
+                </>
+              ) : (
+                <>
+                  <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Đã đẩy VietShip ({order.tracking_code || order.order_code})</span>
+                </>
+              )}
             </div>
             <p className="text-[10.5px] text-zinc-400">
               Khi khách nhắn mua tiếp, hệ thống sẽ tự tạo đơn nháp mới tại đây.
             </p>
+          </div>
+        ) : order.status === 'returned' ? (
+          <div className="w-full py-2.5 px-3 rounded-lg bg-red-500/10 border border-red-500/25 text-red-300 text-xs text-center space-y-1">
+            <div className="font-medium flex items-center justify-center gap-1.5">
+              <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Đơn hoàn hàng ({order.tracking_code || order.order_code})</span>
+            </div>
+            <p className="text-[10.5px] text-zinc-400">Tồn kho đã được tự động hoàn lại.</p>
           </div>
         ) : isProcessing ? (
           <div className="space-y-2">
@@ -151,8 +182,22 @@ export default function OrderFooterActions({
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Button type="button" size="sm" onClick={onExpressPush} disabled={retryingSync || cancelling} className="w-full">
-                {retryingSync ? <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} /> : <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              <Button
+                type="button"
+                variant="express"
+                size="sm"
+                onClick={onExpressPush}
+                disabled={!canExpressPush || retryingSync || cancelling}
+                title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản trị viên (admin) mới có quyền đẩy Hỏa tốc'}
+                className="w-full"
+              >
+                {!canExpressPush ? (
+                  <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
+                ) : retryingSync ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                ) : (
+                  <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />
+                )}
                 <span>{retryingSync ? 'Đang đẩy...' : 'Đẩy Hỏa tốc'}</span>
               </Button>
               <Button

@@ -9,6 +9,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-[#14A6C0]',
+        express: 'bg-[#B45309] text-white hover:bg-[#C25E0A]',
         secondary: 'bg-secondary text-secondary-foreground border border-white/[0.10] hover:bg-[#1E2127]',
         outline: 'border border-white/[0.10] bg-transparent text-zinc-300 hover:bg-[#17191D] hover:text-zinc-100',
         ghost: 'text-zinc-400 hover:bg-[#17191D] hover:text-zinc-100',

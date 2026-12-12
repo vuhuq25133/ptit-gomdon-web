@@ -1,4 +1,4 @@
-import { MapPin, Copy, Check, Zap, Loader2 } from 'lucide-react'
+import { MapPin, Copy, Check, Zap, Loader2, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -20,6 +20,7 @@ type Props = {
   order: UnifiedOrder | null
   copiedCode: string | null
   pushingOrderId: number | null
+  canExpressPush: boolean
   onClose: () => void
   onCopy: (code: string) => void
   onExpressPush: (orderId: number) => void
@@ -29,6 +30,7 @@ export default function OrderDetailDialog({
   order,
   copiedCode,
   pushingOrderId,
+  canExpressPush,
   onClose,
   onCopy,
   onExpressPush
@@ -118,8 +120,20 @@ export default function OrderDetailDialog({
 
             <DialogFooter>
               {order.status === 'processing' && !order.tracking_code && (
-                <Button type="button" onClick={() => onExpressPush(order.id)} disabled={pushingOrderId === order.id}>
-                  {pushingOrderId === order.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} /> : <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                <Button
+                  type="button"
+                  variant="express"
+                  onClick={() => onExpressPush(order.id)}
+                  disabled={!canExpressPush || pushingOrderId === order.id}
+                  title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản trị viên (admin) mới có quyền đẩy Hỏa tốc'}
+                >
+                  {!canExpressPush ? (
+                    <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  ) : pushingOrderId === order.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                  ) : (
+                    <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  )}
                   <span>{pushingOrderId === order.id ? 'Đang đẩy...' : 'Đẩy Hỏa tốc ngay'}</span>
                 </Button>
               )}

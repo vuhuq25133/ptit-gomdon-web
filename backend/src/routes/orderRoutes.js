@@ -30,7 +30,7 @@ router.post('/:orderId/apply-conflict', applyDraftConflict);
 router.put('/:orderId/draft', saveDraftOrder);
 router.post('/:orderId/confirm', confirmOrder);
 router.post('/:orderId/cancel', cancelOrder);
-router.post('/:orderId/express-push', expressPushOrder);
-router.post('/:orderId/push-vietship', expressPushOrder);
+router.post('/:orderId/express-push', requireAdmin, expressPushOrder);
+router.post('/:orderId/push-vietship', requireAdmin, expressPushOrder);
 
 module.exports = router;

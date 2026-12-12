@@ -29,22 +29,10 @@ const getConversations = async (req, res) => {
           ELSE 'https://business.facebook.com/latest/inbox/messenger?selected_item_id=' || c.channel_conversation_id
         END AS inbox_link,
         -- Tin nhắn cuối cùng (preview xuyên suốt lịch sử hội thoại của khách)
-        (
-          SELECT m.content
-          FROM messages m
-          JOIN conversations c2 ON c2.id = m.conversation_id
-          WHERE c2.channel = c.channel AND c2.channel_conversation_id = c.channel_conversation_id
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1
-        ) AS last_message,
-        (
-          SELECT m.created_at
-          FROM messages m
-          JOIN conversations c2 ON c2.id = m.conversation_id
-          WHERE c2.channel = c.channel AND c2.channel_conversation_id = c.channel_conversation_id
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1
-        ) AS last_message_at,
+        lm.id            AS last_message_id,
+        lm.sender_type   AS last_message_sender,
+        lm.content       AS last_message,
+        lm.created_at    AS last_message_at,
         -- Đơn liên quan mới nhất (ưu tiên draft)
         o.id             AS order_id,
         o.order_code,
@@ -52,6 +40,14 @@ const getConversations = async (req, res) => {
         o.total_amount
       FROM conversations c
       LEFT JOIN customers cu ON cu.id = c.customer_id
+      LEFT JOIN LATERAL (
+        SELECT m.id, m.sender_type, m.content, m.created_at
+        FROM messages m
+        JOIN conversations c2 ON c2.id = m.conversation_id
+        WHERE c2.channel = c.channel AND c2.channel_conversation_id = c.channel_conversation_id
+        ORDER BY m.created_at DESC, m.id DESC
+        LIMIT 1
+      ) lm ON true
       LEFT JOIN LATERAL (
         SELECT
           ord.id,
@@ -67,10 +63,7 @@ const getConversations = async (req, res) => {
           COALESCE(ord.updated_at, ord.created_at) DESC
         LIMIT 1
       ) o ON true
-      ORDER BY COALESCE(
-        (SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = c.id),
-        c.created_at
-      ) DESC
+      ORDER BY COALESCE(lm.created_at, c.created_at) DESC, c.id DESC
       LIMIT 50;
     `);
     res.json({ success: true, data: rows });
