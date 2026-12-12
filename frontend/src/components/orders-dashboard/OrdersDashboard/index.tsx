@@ -409,7 +409,7 @@ export default function OrdersDashboard() {
                             </div>
                             {ord.vietship_order_id && (
                               <p className="text-[10px] font-mono text-zinc-500 flex items-center gap-1.5">
-                                <span>Kho: {ord.vietship_order_id}</span>
+                                <span>VietShip: {ord.vietship_order_id}</span>
                                 {(trackingCounts[ord.tracking_code] || 0) > 1 && (
                                   <Badge variant="teal" className="px-1.5 py-0 text-[9.5px]">Gộp {trackingCounts[ord.tracking_code]} đơn</Badge>
                                 )}

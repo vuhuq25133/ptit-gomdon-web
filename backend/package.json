@@ -1,7 +1,7 @@
 {
   "name": "gomdon-backend",
   "version": "1.0.0",
-  "description": "BFF API cho Gom Đơn Hub – kết nối PostgreSQL Lakehouse",
+  "description": "BFF API cho Gom Đơn Hub – kết nối PostgreSQL",
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",

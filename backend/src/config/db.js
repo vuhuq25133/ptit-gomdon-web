@@ -6,7 +6,7 @@ const pool = new Pool({
   port: parseInt(process.env.PG_PORT || '5432'),
   user: process.env.PG_USER || 'postgres',
   password: process.env.PG_PASSWORD || 'StrongPassword@2026',
-  database: process.env.PG_DATABASE || 'gomdon_lakehouse',
+  database: process.env.PG_DATABASE || 'gomdon_db',
   max: 10,                // Tối đa 10 kết nối đồng thời
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 2000,
