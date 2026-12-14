@@ -89,6 +89,11 @@
     zoom: 1.25;
   }
 
+  /* Khử lệch tọa độ x1.25 của Radix Popper (Select, Tooltip) khi html đặt zoom: 1.25 */
+  [data-radix-popper-content-wrapper] {
+    zoom: 0.8;
+  }
+
   html,
   body,
   #root {

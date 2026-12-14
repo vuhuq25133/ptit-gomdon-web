@@ -2,6 +2,7 @@ const pool = require('../../config/db');
 const { ACTIVE_STATUSES_SQL } = require('../../constants/orderStatus');
 const { fetchDraftContext } = require('../../services/draftContextService');
 const { maskPhone } = require('../../utils/maskPhone');
+const { buildOrdersListQuery } = require('./orderQueryBuilder');
 
 // Truy vấn đơn Silver mới nhất của khách (ưu tiên draft -> processing -> đã đẩy)
 const queryLatestSilverOrder = async (customerId, channel) => {
@@ -69,30 +70,17 @@ const getDraftOrder = async (req, res) => {
   }
 };
 
-// GET /api/orders?channel=&status=&q=
+// GET /api/orders?channel=&status=&q=&searchBy=&sortBy=&sortDir=&page=&limit=
 const getAllOrders = async (req, res) => {
-  const channel = req.query.channel ? String(req.query.channel).trim().toLowerCase() : '';
-  const status = req.query.status ? String(req.query.status).trim().toLowerCase() : '';
-  const q = req.query.q ? String(req.query.q).trim() : '';
+  const {
+    whereClause, params, queryParams, limitIdx, offsetIdx,
+    sortBy, sortExpr, sortDir, page, limit, offset
+  } = buildOrdersListQuery(req.query);
 
-  const conditions = [];
-  const params = [];
-  if (channel && channel !== 'all') { params.push(channel); conditions.push(`o.source_channel = $${params.length}`); }
-  if (status && status !== 'all') { params.push(status); conditions.push(`o.status = $${params.length}`); }
-  if (q) {
-    params.push(`%${q}%`);
-    const p = `$${params.length}`;
-    conditions.push(`(
-      o.order_code ILIKE ${p} OR o.shipping_name ILIKE ${p} OR o.shipping_phone ILIKE ${p}
-      OR COALESCE(o.tracking_code, '') ILIKE ${p} OR COALESCE(o.vietship_order_id, '') ILIKE ${p}
-      OR EXISTS (SELECT 1 FROM order_items oi2 WHERE oi2.order_id = o.id AND (oi2.sku ILIKE ${p} OR oi2.product_name ILIKE ${p}))
-    )`);
-  }
-
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   try {
     const { rows } = await pool.query(`
       SELECT
+        COUNT(*) OVER()::int AS _total_count,
         o.id, o.order_code, o.source_channel, o.source_order_id, o.customer_id, o.status,
         o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
         o.total_amount, o.vietship_order_id, o.tracking_code, o.note, o.created_at, o.updated_at,
@@ -104,14 +92,37 @@ const getAllOrders = async (req, res) => {
       LEFT JOIN order_items oi ON oi.order_id = o.id
       ${whereClause}
       GROUP BY o.id
-      ORDER BY COALESCE(o.updated_at, o.created_at) DESC
-      LIMIT 200;
-    `, params);
-    // Che SĐT trên danh sách tổng để bảo vệ PII; chỉ hiện đủ khi mở chi tiết đơn (GET /api/orders/:orderId)
-    const maskedRows = rows.map((r) => (
-      r.shipping_phone ? { ...r, shipping_phone: maskPhone(r.shipping_phone) } : r
-    ));
-    return res.json({ success: true, count: maskedRows.length, data: maskedRows });
+      ORDER BY ${sortExpr} ${sortDir}, o.id DESC
+      LIMIT $${limitIdx} OFFSET $${offsetIdx};
+    `, queryParams);
+
+    let total = rows.length > 0 && rows[0]._total_count !== undefined
+      ? Number(rows[0]._total_count)
+      : rows.length;
+
+    if (rows.length === 0 && offset > 0) {
+      const cntRes = await pool.query(`SELECT COUNT(*)::int AS total FROM orders o ${whereClause};`, params);
+      total = Number(cntRes.rows[0]?.total || 0);
+    }
+
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const maskedRows = rows.map((r) => {
+      const { _total_count, ...clean } = r;
+      return clean.shipping_phone ? { ...clean, shipping_phone: maskPhone(clean.shipping_phone) } : clean;
+    });
+
+    return res.json({
+      success: true,
+      count: maskedRows.length,
+      total,
+      page,
+      limit,
+      totalPages,
+      sortBy,
+      sortDir: sortDir.toLowerCase(),
+      pagination: { page, limit, total, totalPages },
+      data: maskedRows
+    });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }

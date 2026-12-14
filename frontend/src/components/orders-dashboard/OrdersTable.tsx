@@ -1,41 +1,60 @@
 import { useMemo } from 'react'
-import { Check, Copy, Loader2, Lock, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table'
-import {
-  CHANNEL_META,
-  formatAddressDisplay,
-  renderStatusBadge,
-  type UnifiedOrder
-} from './orderDashboardShared'
+import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import type { UnifiedOrder } from './orderDashboardShared'
+import OrdersPagination from './OrdersPagination'
+import OrdersTableRow from './OrdersTableRow'
+
+export type OrderSortField = 'created_at' | 'order_code' | 'source_channel' | 'shipping_name' | 'total_amount' | 'status'
+export type OrderSortDir = 'asc' | 'desc'
 
 type OrdersTableProps = {
   orders: UnifiedOrder[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  sortBy: OrderSortField
+  sortDir: OrderSortDir
   loading: boolean
   copiedCode: string | null
   pushingOrderId: number | null
   canExpressPush: boolean
+  onSortChange: (field: OrderSortField) => void
+  onPageChange: (nextPage: number) => void
+  onLimitChange: (nextLimit: number) => void
   onSelectOrder: (order: UnifiedOrder) => void
   onCopyTracking: (code: string) => void
   onExpressPush: (orderId: number) => void
 }
 
+const PAGE_SIZE_OPTIONS = [5, 10, 15, 20, 50]
+
 export default function OrdersTable({
   orders,
+  total,
+  page,
+  limit,
+  totalPages,
+  sortBy,
+  sortDir,
   loading,
   copiedCode,
   pushingOrderId,
   canExpressPush,
+  onSortChange,
+  onPageChange,
+  onLimitChange,
   onSelectOrder,
   onCopyTracking,
   onExpressPush
@@ -48,16 +67,60 @@ export default function OrdersTable({
     return counts
   }, [orders])
 
+  const renderSortButton = (label: string, field: OrderSortField, alignRight = false) => {
+    const active = sortBy === field
+    return (
+      <button
+        type="button"
+        onClick={() => onSortChange(field)}
+        className={`inline-flex items-center gap-1 cursor-pointer transition-colors hover:text-zinc-100 ${
+          active ? 'text-[#38C6DF]' : 'text-zinc-400'
+        } ${alignRight ? 'ml-auto' : ''}`}
+      >
+        <span>{label}</span>
+        {active ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="w-3 h-3 shrink-0" strokeWidth={2} />
+          ) : (
+            <ArrowDown className="w-3 h-3 shrink-0" strokeWidth={2} />
+          )
+        ) : (
+          <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" strokeWidth={1.75} />
+        )}
+      </button>
+    )
+  }
+
   return (
     <Card className="flex-1 overflow-hidden flex flex-col min-h-[320px]">
-      <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between text-xs">
+      <div className="px-4 py-2.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-200">
             DANH SÁCH ĐƠN HÀNG TỔNG HỢP
           </span>
-          <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">{orders.length}</Badge>
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">{total}</Badge>
         </div>
-        <span className="font-mono text-[10px] text-zinc-500">Chọn dòng để xem chi tiết · Tự cập nhật 5s</span>
+
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-zinc-400 whitespace-nowrap">Số dòng/trang:</span>
+            <div className="w-[74px]">
+              <Select value={String(limit)} onValueChange={(v) => onLimitChange(Number(v))}>
+                <SelectTrigger className="h-7 bg-background px-2 text-[11px] font-mono">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZE_OPTIONS.map((num) => (
+                    <SelectItem key={num} value={String(num)}>{num} dòng</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <span className="hidden md:inline font-mono text-[10px] text-zinc-500">
+            Bấm tiêu đề cột để sắp xếp · Tự cập nhật 5s
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto">
@@ -71,100 +134,42 @@ export default function OrdersTable({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>Mã đơn & Thời gian</TableHead>
-                <TableHead>Kênh</TableHead>
-                <TableHead>Khách hàng & Giao nhận</TableHead>
+                <TableHead>{renderSortButton('Mã đơn & Thời gian', 'created_at')}</TableHead>
+                <TableHead>{renderSortButton('Kênh', 'source_channel')}</TableHead>
+                <TableHead>{renderSortButton('Khách hàng & Giao nhận', 'shipping_name')}</TableHead>
                 <TableHead>Sản phẩm (SKU)</TableHead>
-                <TableHead className="text-right">Tổng COD</TableHead>
-                <TableHead>Trạng thái</TableHead>
+                <TableHead className="text-right">{renderSortButton('Tổng COD', 'total_amount', true)}</TableHead>
+                <TableHead>{renderSortButton('Trạng thái', 'status')}</TableHead>
                 <TableHead>Vận đơn VietShip</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {orders.map((ord) => {
-                const chMeta = CHANNEL_META[ord.source_channel] || { label: ord.source_channel, dotCls: 'bg-zinc-400' }
-                return (
-                  <TableRow key={ord.id} onClick={() => onSelectOrder(ord)} className="cursor-pointer">
-                    <TableCell className="whitespace-nowrap">
-                      <p className="font-mono font-medium text-[#38C6DF] text-[11px]">{ord.order_code}</p>
-                      <p className="font-mono text-[10px] text-zinc-500 mt-0.5 tabular-nums">
-                        {new Date(ord.created_at).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                      </p>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge variant="secondary" className="font-sans text-[10.5px]">
-                        <span className={`w-1.5 h-1.5 rounded-full ${chMeta.dotCls}`} />{chMeta.label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="max-w-[240px]">
-                      <p className="font-medium text-zinc-100 truncate">{ord.shipping_name}</p>
-                      <p className="font-mono text-[11px] text-zinc-300 mt-0.5">{ord.shipping_phone}</p>
-                      <p className="text-[11px] text-zinc-500 truncate mt-0.5" title={formatAddressDisplay(ord.shipping_address, ord.shipping_city)}>
-                        {formatAddressDisplay(ord.shipping_address, ord.shipping_city)}
-                      </p>
-                    </TableCell>
-                    <TableCell className="max-w-[250px]">
-                      <div className="space-y-1">
-                        {(ord.items || []).map((it, i) => (
-                          <div key={it.id || i} className="text-[11px] leading-snug">
-                            <span className="font-mono text-zinc-200 font-medium">{it.sku}</span>
-                            <span className="font-mono text-[#38C6DF] font-semibold ml-1.5">×{it.quantity}</span>
-                            <p className="text-[10.5px] text-zinc-500 truncate">{it.name}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap font-mono font-semibold text-zinc-100 tabular-nums">
-                      {Number(ord.total_amount || 0).toLocaleString('vi-VN')} đ
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{renderStatusBadge(ord.status)}</TableCell>
-                    <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {ord.tracking_code ? (
-                        <div className="space-y-0.5">
-                          <div className="inline-flex items-center gap-1">
-                            <Badge variant="emerald" className="text-[11px] font-semibold">{ord.tracking_code}</Badge>
-                            <Button type="button" variant="ghost" size="icon-xs" onClick={() => onCopyTracking(ord.tracking_code!)} aria-label="Sao chép mã vận đơn">
-                              {copiedCode === ord.tracking_code ? <Check className="w-3 h-3 text-emerald-400" strokeWidth={2} /> : <Copy className="w-3 h-3" strokeWidth={1.75} />}
-                            </Button>
-                          </div>
-                          {ord.vietship_order_id && (
-                            <p className="text-[10px] font-mono text-zinc-500 flex items-center gap-1.5">
-                              <span>VietShip: {ord.vietship_order_id}</span>
-                              {(trackingCounts[ord.tracking_code] || 0) > 1 && (
-                                <Badge variant="teal" className="px-1.5 py-0 text-[9.5px]">Gộp {trackingCounts[ord.tracking_code]} đơn</Badge>
-                              )}
-                            </p>
-                          )}
-                        </div>
-                      ) : ord.status === 'processing' ? (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="express"
-                          onClick={() => onExpressPush(ord.id)}
-                          disabled={!canExpressPush || pushingOrderId === ord.id}
-                          title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản trị viên (admin) mới có quyền đẩy Hỏa tốc'}
-                        >
-                          {!canExpressPush ? (
-                            <Lock className="w-3 h-3" strokeWidth={1.75} />
-                          ) : pushingOrderId === ord.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin" strokeWidth={2} />
-                          ) : (
-                            <Zap className="w-3 h-3" strokeWidth={1.75} />
-                          )}
-                          <span>{pushingOrderId === ord.id ? 'Đang đẩy...' : 'Đẩy hỏa tốc'}</span>
-                        </Button>
-                      ) : (
-                        <span className="font-mono text-[11px] text-zinc-600">—</span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
+              {orders.map((ord) => (
+                <OrdersTableRow
+                  key={ord.id}
+                  order={ord}
+                  mergedCount={ord.tracking_code ? trackingCounts[ord.tracking_code] || 0 : 0}
+                  copiedCode={copiedCode}
+                  pushingOrderId={pushingOrderId}
+                  canExpressPush={canExpressPush}
+                  onSelect={() => onSelectOrder(ord)}
+                  onCopyTracking={onCopyTracking}
+                  onExpressPush={onExpressPush}
+                />
+              ))}
             </TableBody>
           </Table>
         )}
       </div>
+
+      <OrdersPagination
+        page={page}
+        limit={limit}
+        total={total}
+        totalPages={totalPages}
+        currentCount={orders.length}
+        onPageChange={onPageChange}
+      />
     </Card>
   )
 }

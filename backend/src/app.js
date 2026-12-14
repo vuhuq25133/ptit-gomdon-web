@@ -11,6 +11,7 @@ const adminRoutes = require('./routes/adminRoutes');
 const conversationRoutes = require('./routes/conversationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const bffOpenApiSpec = require('./docs/bffOpenApiSpec');
 const { requireAuth, requireAdmin } = require('./middleware/authMiddleware');
 const { maskPhonesInText } = require('./utils/maskPhone');
 
@@ -27,6 +28,13 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
   .map((o) => o.trim())
   .filter(Boolean);
 
+// Cho phép Swagger UI hợp nhất trên Middleware (:8000/docs) gọi thử BFF trong môi trường phát triển
+if (process.env.NODE_ENV !== 'production') {
+  for (const devOrigin of ['http://localhost:8000', 'http://127.0.0.1:8000']) {
+    if (!allowedOrigins.includes(devOrigin)) allowedOrigins.push(devOrigin);
+  }
+}
+
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
@@ -37,9 +45,18 @@ app.use(cors({
 app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 
-// Health check công khai
+// Health check & đặc tả OpenAPI công khai (được gộp vào trang Swagger chung tại :8000/docs)
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'gomdon-backend', port: process.env.PORT || 4000 });
+});
+
+app.get('/api/openapi.json', (_req, res) => {
+  res.json(bffOpenApiSpec);
+});
+
+app.get('/api-docs', (_req, res) => {
+  const middlewareBase = (process.env.MIDDLEWARE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+  res.redirect(`${middlewareBase}/docs`);
 });
 
 // Nhóm route xác thực (login/logout công khai; /me kiểm tra qua requireAuth)
