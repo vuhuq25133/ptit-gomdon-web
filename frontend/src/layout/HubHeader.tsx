@@ -1,12 +1,30 @@
-import { LogOut, MessageSquare, Package, PanelLeft, PanelRight, Radio, ShieldCheck, User } from 'lucide-react'
+import {
+  BarChart3,
+  LogOut,
+  MessageSquare,
+  Package,
+  PanelLeft,
+  PanelRight,
+  Radio,
+  ShieldCheck,
+  Tag,
+  User,
+  Warehouse
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useAuth } from '@/providers/AuthProvider'
+import { useAuth, type AuthRole } from '@/providers/AuthProvider'
 
-export type HubTab = 'chat' | 'orders'
+export type HubTab = 'chat' | 'orders' | 'warehouse' | 'promotions' | 'analytics'
+
+export function getAllowedTabsForRole(role?: AuthRole | null): HubTab[] {
+  if (role === 'admin') return ['chat', 'orders', 'warehouse', 'promotions', 'analytics']
+  if (role === 'warehouse') return ['warehouse']
+  return ['chat', 'orders']
+}
 
 type HubHeaderProps = {
   activeTab: HubTab
@@ -18,6 +36,12 @@ type HubHeaderProps = {
   onToggleRight: () => void
 }
 
+const ROLE_LABEL: Record<AuthRole, string> = {
+  admin: 'ADMIN',
+  warehouse: 'KHO',
+  staff: 'STAFF'
+}
+
 export default function HubHeader({
   activeTab,
   onTabChange,
@@ -27,12 +51,13 @@ export default function HubHeader({
   onToggleLeft,
   onToggleRight
 }: HubHeaderProps) {
-  const { user, isAdmin, logout } = useAuth()
+  const { user, isAdmin, isWarehouse, logout } = useAuth()
+  const allowedTabs = getAllowedTabsForRole(user?.role)
 
   return (
-    <header className="flex items-center justify-between gap-3 px-3 h-12 bg-[#0D0E11] border-b border-white/[0.08] shrink-0 select-none">
+    <header className="no-print flex items-center justify-between gap-2 px-3 h-12 bg-[#0D0E11] border-b border-white/[0.08] shrink-0 select-none">
       {/* Cụm Trái: Toggle Left Sidebar + Brand Emblem + Role */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
         {activeTab === 'chat' && (
           <>
             <Tooltip>
@@ -46,7 +71,7 @@ export default function HubHeader({
                   className="px-2"
                 >
                   <PanelLeft className="w-4 h-4" strokeWidth={1.6} />
-                  <span className="hidden lg:inline">Hội thoại</span>
+                  <span className="hidden xl:inline">Hội thoại</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -57,7 +82,7 @@ export default function HubHeader({
           </>
         )}
 
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-[#17191D] border border-white/[0.12] flex items-center justify-center shrink-0">
             <svg
               className="w-4 h-4 text-zinc-100"
@@ -74,55 +99,81 @@ export default function HubHeader({
             </svg>
           </div>
           <div className="min-w-0 leading-tight">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className="font-display text-[13px] font-semibold tracking-[0.14em] uppercase text-zinc-100 truncate">
                 GOMDON HUB
               </span>
               {user && (
                 <Badge
-                  variant="secondary"
-                  className="hidden sm:inline-flex py-0.5 px-2 text-[10px] gap-1 text-zinc-300 shrink-0"
+                  variant={isAdmin ? 'teal' : isWarehouse ? 'amber' : 'secondary'}
+                  className="hidden sm:inline-flex py-0.5 px-2 text-[10px] gap-1 shrink-0"
                   title={user.display_name}
                 >
                   {isAdmin ? (
-                    <ShieldCheck className="w-3 h-3 text-zinc-400" strokeWidth={1.85} />
+                    <ShieldCheck className="w-3 h-3" strokeWidth={1.85} />
+                  ) : isWarehouse ? (
+                    <Warehouse className="w-3 h-3" strokeWidth={1.85} />
                   ) : (
-                    <User className="w-3 h-3 text-zinc-400" strokeWidth={1.85} />
+                    <User className="w-3 h-3" strokeWidth={1.85} />
                   )}
-                  <span className="font-mono uppercase">{user.role}</span>
+                  <span className="font-mono uppercase">{ROLE_LABEL[user.role] || user.role}</span>
                 </Badge>
               )}
             </div>
-            <div className="hidden md:block font-mono text-[9px] tracking-[0.14em] uppercase text-zinc-500 truncate">
-              FACEBOOK · ZALO · MULTICHANNEL
+            <div className="hidden lg:block font-mono text-[9px] tracking-[0.14em] uppercase text-zinc-500 truncate">
+              STOREFRONT · FACEBOOK · ZALO · SÀN TMĐT
             </div>
           </div>
         </div>
       </div>
 
-      {/* Cụm Giữa: Chuyển giữa 2 trang Hub trên cùng 1 đường dẫn */}
+      {/* Cụm Giữa: Thanh chuyển Tab theo đúng vai trò */}
       <Tabs
         value={activeTab}
-        onValueChange={(val) => onTabChange(val as HubTab)}
+        onValueChange={(val) => {
+          const next = val as HubTab
+          if (allowedTabs.includes(next)) onTabChange(next)
+        }}
         className="shrink-0"
       >
-        <TabsList className="p-1 gap-1">
-          <TabsTrigger value="chat" className="px-3 py-1">
-            <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span className="hidden sm:inline">Hộp thư Chat</span>
-            <span className="sm:hidden">Chat</span>
-          </TabsTrigger>
-          <TabsTrigger value="orders" className="px-3 py-1">
-            <Package className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span className="hidden sm:inline">Đơn hàng gom</span>
-            <span className="sm:hidden">Đơn gom</span>
-          </TabsTrigger>
+        <TabsList className="p-1 gap-0.5">
+          {allowedTabs.includes('chat') && (
+            <TabsTrigger value="chat" className="px-2.5 py-1 text-xs">
+              <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">Hộp thư</span>
+            </TabsTrigger>
+          )}
+          {allowedTabs.includes('orders') && (
+            <TabsTrigger value="orders" className="px-2.5 py-1 text-xs">
+              <Package className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">Đơn gom</span>
+            </TabsTrigger>
+          )}
+          {allowedTabs.includes('warehouse') && (
+            <TabsTrigger value="warehouse" className="px-2.5 py-1 text-xs">
+              <Warehouse className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">Kho &amp; Đóng gói</span>
+              <span className="md:hidden">Kho</span>
+            </TabsTrigger>
+          )}
+          {allowedTabs.includes('promotions') && (
+            <TabsTrigger value="promotions" className="px-2.5 py-1 text-xs">
+              <Tag className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">Khuyến mãi</span>
+            </TabsTrigger>
+          )}
+          {allowedTabs.includes('analytics') && (
+            <TabsTrigger value="analytics" className="px-2.5 py-1 text-xs">
+              <BarChart3 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span className="hidden md:inline">Thống kê</span>
+            </TabsTrigger>
+          )}
         </TabsList>
       </Tabs>
 
       {/* Cụm Phải: Trạng thái + Đăng xuất + Toggle Right Sidebar */}
-      <div className="flex items-center gap-2 shrink-0 min-w-[40px] justify-end">
-        <Badge variant="secondary" className="hidden xl:inline-flex py-1 px-2.5 text-zinc-400">
+      <div className="flex items-center gap-1.5 shrink-0 min-w-[40px] justify-end">
+        <Badge variant="secondary" className="hidden 2xl:inline-flex py-1 px-2.5 text-zinc-400">
           <Radio className="w-3 h-3 text-emerald-400" strokeWidth={2} />
           TRỰC TUYẾN
         </Badge>
@@ -141,7 +192,7 @@ export default function HubHeader({
                 <LogOut className="w-3.5 h-3.5" strokeWidth={1.75} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Đăng xuất ({user.username})</TooltipContent>
+            <TooltipContent>Đăng xuất ({user.display_name} - {user.username})</TooltipContent>
           </Tooltip>
         )}
 
@@ -156,7 +207,7 @@ export default function HubHeader({
                 aria-label="Đóng mở phiếu đơn hàng"
                 className="relative px-2"
               >
-                <span className="hidden lg:inline">Phiếu đơn</span>
+                <span className="hidden xl:inline">Phiếu đơn</span>
                 <PanelRight className="w-4 h-4" strokeWidth={1.6} />
                 {!rightOpen && hasDraftOrder && (
                   <span

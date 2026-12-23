@@ -32,7 +32,7 @@ function getAuthCookieOptions() {
   };
 }
 
-// Giải mã nhẹ Cookie JWT (trả null nếu chưa đăng nhập/hết hạn — dùng cho /api/auth/session)
+// Giải mã nhẹ Cookie JWT (trả null nếu chưa đăng nhập/hết hạn - dùng cho /api/auth/session)
 function decodeAuthCookie(req) {
   const token = req.cookies?.[AUTH_COOKIE_NAME];
   if (!token) return null;
@@ -42,7 +42,8 @@ function decodeAuthCookie(req) {
       username: payload.sub,
       role: payload.role,
       display_name: payload.display_name || payload.sub,
-      is_admin: payload.role === 'admin'
+      is_admin: payload.role === 'admin',
+      is_warehouse: payload.role === 'warehouse'
     };
   } catch {
     return null;
@@ -59,19 +60,24 @@ function requireAuth(req, res, next) {
   return next();
 }
 
-// Tầng 2: Chỉ cho phép tài khoản quản trị (admin) thực hiện Gom đợt & Replay DLQ (chặn 403)
-function requireAdmin(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({ success: false, error: 'Chưa đăng nhập.' });
-  }
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({
-      success: false,
-      error: 'Không đủ quyền hạn: Chỉ Quản trị viên (admin) mới được thực hiện thao tác này.'
-    });
-  }
-  return next();
+// Tầng 2: Kiểm tra phân quyền RBAC 3 vai trò (admin / warehouse / staff) -> chặn 403
+function requireRoles(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ success: false, error: 'Chưa đăng nhập.' });
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        error: `Không đủ quyền hạn: Thao tác này yêu cầu vai trò ${allowedRoles.join(' hoặc ')}.`
+      });
+    }
+    return next();
+  };
 }
+
+const requireAdmin = requireRoles('admin');
+const requireWarehouseOrAdmin = requireRoles('admin', 'warehouse');
 
 module.exports = {
   AUTH_COOKIE_NAME,
@@ -79,5 +85,7 @@ module.exports = {
   getAuthCookieOptions,
   decodeAuthCookie,
   requireAuth,
-  requireAdmin
+  requireRoles,
+  requireAdmin,
+  requireWarehouseOrAdmin
 };

@@ -60,7 +60,7 @@ export default function LoginPage() {
               Đăng nhập hệ thống
             </CardTitle>
             <p className="text-xs text-zinc-500">
-              Sử dụng tài khoản Quản trị viên hoặc Nhân viên được cấp.
+              Sử dụng tài khoản Quản trị viên, Quản lý kho hoặc Nhân viên được cấp.
             </p>
           </CardHeader>
           <CardContent>
@@ -76,7 +76,7 @@ export default function LoginPage() {
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="admin hoặc staff"
+                    placeholder="admin / warehouse / staff"
                     autoComplete="username"
                     autoFocus
                     required

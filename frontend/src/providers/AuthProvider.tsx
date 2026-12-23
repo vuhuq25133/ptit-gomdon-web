@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 
+export type AuthRole = 'admin' | 'warehouse' | 'staff'
+
 export type AuthUser = {
   username: string
-  role: 'admin' | 'staff'
+  role: AuthRole
   display_name: string
   is_admin: boolean
+  is_warehouse?: boolean
 }
 
 type LoginResult = {
@@ -17,6 +20,8 @@ type LoginResult = {
 type AuthContextValue = {
   user: AuthUser | null
   isAdmin: boolean
+  isWarehouse: boolean
+  canManageWarehouse: boolean
   loading: boolean
   login: (username: string, password: string) => Promise<LoginResult>
   logout: () => Promise<void>
@@ -86,17 +91,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
+  const value = useMemo<AuthContextValue>(() => {
+    const isAdmin = Boolean(user?.is_admin || user?.role === 'admin')
+    const isWarehouse = Boolean(user?.is_warehouse || user?.role === 'warehouse')
+    return {
       user,
-      isAdmin: Boolean(user?.is_admin || user?.role === 'admin'),
+      isAdmin,
+      isWarehouse,
+      canManageWarehouse: isAdmin || isWarehouse,
       loading,
       login,
       logout,
       refreshSession
-    }),
-    [user, loading, login, logout, refreshSession]
-  )
+    }
+  }, [user, loading, login, logout, refreshSession])
 
   if (loading) {
     return (

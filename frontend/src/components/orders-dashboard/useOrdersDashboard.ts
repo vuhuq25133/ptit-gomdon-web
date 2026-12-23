@@ -4,7 +4,7 @@ import type { OrderSortDir, OrderSortField } from './OrdersTable'
 import type { BatchSummary, GoldSummary, UnifiedOrder } from './orderDashboardShared'
 
 export function useOrdersDashboard() {
-  const { isAdmin, refreshSession } = useAuth()
+  const { isAdmin, canManageWarehouse, refreshSession } = useAuth()
   const [orders, setOrders] = useState<UnifiedOrder[]>([])
   const [gold, setGold] = useState<GoldSummary | null>(null)
   const [batchSummary, setBatchSummary] = useState<BatchSummary | null>(null)
@@ -177,7 +177,7 @@ export function useOrdersDashboard() {
   }
 
   return {
-    isAdmin, orders, gold, batchSummary, countdownSec, dispatchingBatch, loading,
+    isAdmin, canManageWarehouse, orders, gold, batchSummary, countdownSec, dispatchingBatch, loading,
     channelFilter, statusFilter, searchBy, searchQuery, sortBy, sortDir,
     page, limit, totalOrders, totalPages, pushingOrderId, selectedOrder, copiedCode, toast,
     setToast, setSelectedOrder, setPage, setSearchQuery,

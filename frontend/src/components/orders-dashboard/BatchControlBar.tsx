@@ -41,10 +41,10 @@ export default function BatchControlBar({
           </div>
           <div className="min-w-0">
             <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-100 block">
-              ĐỢT GOM VẬN CHUYỂN (FB · ZALO)
+              ĐỢT GOM VẬN CHUYỂN (STOREFRONT · FB · ZALO)
             </span>
             <p className="text-[11px] text-zinc-500 mt-0.5">
-              Tự động gom đơn cùng khách và địa chỉ theo khung giờ cắt đợt
+              Tự động gom đơn cùng khách và địa chỉ trên 3 kênh nội bộ theo khung giờ cắt đợt
             </p>
           </div>
         </div>
@@ -89,13 +89,13 @@ export default function BatchControlBar({
           size="sm"
           onClick={onDispatchBatch}
           disabled={!canDispatch || dispatchingBatch || pendingOrders === 0}
-          title={!canDispatch ? 'Chỉ Quản trị viên (admin) mới có quyền gom & đẩy đợt' : undefined}
+          title={!canDispatch ? 'Chỉ Quản lý kho hoặc Quản trị viên mới có quyền gom & đẩy đợt' : undefined}
           className="shrink-0"
         >
           {!canDispatch ? (
             <>
               <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Chỉ Admin đẩy đợt</span>
+              <span>Chỉ Kho / Admin</span>
             </>
           ) : dispatchingBatch ? (
             <>
@@ -160,7 +160,7 @@ export default function BatchControlBar({
           <div className="pt-1.5 border-t border-white/[0.06] flex items-center gap-1.5 text-[11px] text-zinc-300">
             <AlertTriangle className="w-3.5 h-3.5 text-zinc-400 shrink-0" strokeWidth={1.75} />
             <span>
-              Có {diffWarnings.length} khách đặt nhiều đơn nhưng khác địa chỉ giao — hệ thống sẽ tự tách kiện riêng để tránh giao nhầm.
+              Có {diffWarnings.length} khách đặt nhiều đơn nhưng khác địa chỉ giao - hệ thống sẽ tự tách kiện riêng để tránh giao nhầm.
             </span>
           </div>
         )}

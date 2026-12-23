@@ -43,7 +43,7 @@ type Props = {
 }
 
 export default function OrderPanel({ customerId, activeConversation, onOrderStatusChange, onCustomerSync }: Props) {
-  const { isAdmin } = useAuth()
+  const { canManageWarehouse } = useAuth()
   const state = useOrderPanel({ customerId, activeConversation, onOrderStatusChange, onCustomerSync })
   const { order, draftContext, loading } = state
 
@@ -188,8 +188,17 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           items={state.items}
           skuOptions={state.skuOptions}
           overflowBySku={state.stockAnalysis.overflowBySku}
+          availableBySku={state.stockAnalysis.availableBySku}
           note={state.note}
           subtotal={state.subtotal}
+          discountAmount={state.discountAmount}
+          orderPromotionCode={order.promotion_code}
+          pricingPreview={state.pricingPreview}
+          voucherInput={state.voucherInput}
+          appliedVoucherCode={state.appliedVoucherCode}
+          voucherError={state.voucherError}
+          applyingVoucher={state.applyingVoucher}
+          availableVouchers={state.availableVouchers}
           shippingFee={state.shippingFee}
           totalCod={state.totalCod}
           onAddItem={state.handleAddItem}
@@ -197,6 +206,9 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
           onSkuChange={state.handleSkuChange}
           onUpdateQty={state.updateQuantity}
           onChangeNote={state.setNote}
+          onChangeVoucherInput={state.setVoucherInput}
+          onApplyVoucher={state.handleApplyVoucher}
+          onRemoveVoucher={state.handleRemoveVoucher}
           onRefreshCatalog={state.refreshCatalog}
         />
       </div>
@@ -209,7 +221,7 @@ export default function OrderPanel({ customerId, activeConversation, onOrderStat
         isProcessing={isProcessing}
         isDispatching={isDispatching}
         isPushedVietship={isPushedVietship}
-        canExpressPush={isAdmin}
+        canExpressPush={canManageWarehouse}
         isModified={state.isModified}
         hasStockOverflow={state.stockAnalysis.hasOverflow}
         savingDraft={state.savingDraft}

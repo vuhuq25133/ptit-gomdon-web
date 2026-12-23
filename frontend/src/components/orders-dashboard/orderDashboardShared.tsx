@@ -1,4 +1,4 @@
-import { Package, Truck, Clock, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import { Package, Truck, Clock, CheckCircle2, XCircle, Loader2, Box } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 
 export type OrderItemSummary = {
@@ -20,9 +20,18 @@ export type UnifiedOrder = {
   shipping_phone: string
   shipping_address: string
   shipping_city: string
+  subtotal_amount?: string | number
+  discount_amount?: string | number
+  promotion_code?: string | null
   total_amount: string | number
   vietship_order_id: string | null
   tracking_code: string | null
+  warehouse_status?: string | null
+  warehouse_code?: string | null
+  package_weight_gram?: number | null
+  packed_at?: string | null
+  handed_over_at?: string | null
+  customer_order_count?: number
   note: string | null
   created_at: string
   updated_at: string | null
@@ -47,6 +56,9 @@ export type GoldSummary = {
     pushed_orders: number
     cancelled_orders: number
     gross_revenue: number
+    total_discount?: number
+    promo_orders_count?: number
+    consolidated_parcels_saved?: number
   }
   unique_customers: number
   overall_conversion_pct: number
@@ -82,7 +94,7 @@ export type BatchSummary = {
 }
 
 export const CHANNEL_META: Record<string, { label: string; dotCls: string }> = {
-  landing_page: { label: 'Landing Page', dotCls: 'bg-emerald-400' },
+  landing_page: { label: 'Web Storefront', dotCls: 'bg-emerald-400' },
   facebook: { label: 'Facebook', dotCls: 'bg-[#1877F2]' },
   zalo: { label: 'Zalo', dotCls: 'bg-[#38C6DF]' },
   shopee: { label: 'Shopee', dotCls: 'bg-orange-400' },
@@ -130,5 +142,41 @@ export function renderStatusBadge(status: string) {
       return <Badge variant="destructive"><XCircle className="w-3 h-3" strokeWidth={1.75} />Đã hủy</Badge>
     default:
       return <Badge variant="secondary">{status}</Badge>
+  }
+}
+
+export function renderWarehouseStatusBadge(status?: string | null) {
+  if (!status) return null
+  switch (status) {
+    case 'pending_pick':
+      return (
+        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 text-zinc-300">
+          <Box className="w-2.5 h-2.5 text-zinc-400" strokeWidth={1.75} />
+          Kho: Chờ soạn
+        </Badge>
+      )
+    case 'picking':
+      return (
+        <Badge variant="amber" className="text-[10px] py-0 px-1.5">
+          <Box className="w-2.5 h-2.5" strokeWidth={1.75} />
+          Kho: Đang soạn
+        </Badge>
+      )
+    case 'packed_ready':
+      return (
+        <Badge variant="teal" className="text-[10px] py-0 px-1.5">
+          <Package className="w-2.5 h-2.5" strokeWidth={1.75} />
+          Kho: Đã đóng gói
+        </Badge>
+      )
+    case 'handed_over':
+      return (
+        <Badge variant="emerald" className="text-[10px] py-0 px-1.5">
+          <Truck className="w-2.5 h-2.5" strokeWidth={1.75} />
+          Kho: Đã bàn giao
+        </Badge>
+      )
+    default:
+      return null
   }
 }

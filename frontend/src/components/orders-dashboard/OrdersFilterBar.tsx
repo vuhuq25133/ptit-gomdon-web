@@ -44,7 +44,7 @@ export default function OrdersFilterBar({
             <SelectTrigger className="bg-background"><SelectValue placeholder="Tất cả 5 kênh" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Tất cả 5 kênh</SelectItem>
-              <SelectItem value="landing_page">Landing Page</SelectItem>
+              <SelectItem value="landing_page">Web Storefront</SelectItem>
               <SelectItem value="facebook">Facebook Messenger</SelectItem>
               <SelectItem value="zalo">Zalo Chat</SelectItem>
               <SelectItem value="shopee">Shopee</SelectItem>

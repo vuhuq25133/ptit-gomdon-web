@@ -1,4 +1,4 @@
-// Đặc tả OpenAPI 3.0 của tầng Web Hub BFF (:4000) — gộp vào Swagger UI hợp nhất (:8000/docs)
+// Đặc tả OpenAPI 3.0 của tầng Web Hub BFF (:4000) - hiển thị trên Swagger UI (:8000/docs)
 
 const BFF_PORT = process.env.PORT || 4000;
 
@@ -20,7 +20,7 @@ const pathIdParam = (name, description) => ({
 
 const T_AUTH = '7. Web Hub - Xác thực (Auth)';
 const T_CHAT = '8. Web Hub - Hộp thư Chat 2 chiều';
-const T_ORDERS = '9. Web Hub - Đơn hàng, Phân trang & KPI';
+const T_ORDERS = '9. Web Hub - Đơn hàng, Kho, Khuyến mãi & Thống kê';
 const T_ADMIN = '10. Nội bộ & Quản trị (Admin / Internal)';
 const T_HEALTH = '11. Hệ thống (Health)';
 
@@ -28,12 +28,12 @@ const bffOpenApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Gom Đơn Hub - Web BFF API',
-    version: '2.0.0',
-    description: 'Tầng Web Hub BFF (:4000) phục vụ hộp thư 2 chiều, quản lý đơn hàng (phân trang, sort, tìm kiếm substring), gom đợt và KPI tầng Gold.'
+    version: '2.1.0',
+    description: 'Tầng Web Hub BFF (:4000) phục vụ 3 vai trò (admin / warehouse / staff), hộp thư 2 chiều, đơn hàng, quản lý kho & đóng gói 5 kênh, khuyến mãi và thống kê định kỳ (Ngày/Tuần/Tháng/Quý + CSV).'
   },
   servers: [
-    { url: `http://127.0.0.1:${BFF_PORT}`, description: `Web Hub BFF (127.0.0.1:${BFF_PORT} — dùng khi mở 127.0.0.1:8000/docs)` },
-    { url: `http://localhost:${BFF_PORT}`, description: `Web Hub BFF (localhost:${BFF_PORT} — dùng khi mở localhost:8000/docs)` }
+    { url: `http://127.0.0.1:${BFF_PORT}`, description: `Web Hub BFF (127.0.0.1:${BFF_PORT} - dùng khi mở 127.0.0.1:8000/docs)` },
+    { url: `http://localhost:${BFF_PORT}`, description: `Web Hub BFF (localhost:${BFF_PORT} - dùng khi mở localhost:8000/docs)` }
   ],
   components: {
     schemas: {
@@ -42,7 +42,7 @@ const bffOpenApiSpec = {
         required: ['username', 'password'],
         properties: {
           username: { type: 'string', example: 'admin' },
-          password: { type: 'string', example: 'Admin@2026' }
+          password: { type: 'string', example: 'your_password' }
         }
       },
       BffSendMessagePayload: {
@@ -59,7 +59,8 @@ const bffOpenApiSpec = {
           shipping_phone: { type: 'string', example: '0988776655' },
           shipping_address: { type: 'string', example: '88 Cầu Giấy' },
           shipping_city: { type: 'string', example: 'Hà Nội' },
-          note: { type: 'string', example: 'Giao giờ hành chính' },
+          note: { type: 'string', example: 'Gọi trước khi giao' },
+          promotion_code: { type: 'string', example: 'AW50K' },
           items: {
             type: 'array',
             items: {
@@ -71,6 +72,42 @@ const bffOpenApiSpec = {
             }
           }
         }
+      },
+      BffStockImportPayload: {
+        type: 'object',
+        required: ['sku', 'quantity_delta'],
+        properties: {
+          sku: { type: 'string', example: 'AW-SHIRT-WUTJ-L' },
+          movement_type: { type: 'string', enum: ['import', 'adjust'], default: 'import' },
+          quantity_delta: { type: 'integer', example: 20 },
+          unit_price: { type: 'number', example: 636000 },
+          note: { type: 'string', example: 'Nhập bổ sung lô cuối tuần' }
+        }
+      },
+      BffFulfillmentStatusPayload: {
+        type: 'object',
+        required: ['status'],
+        properties: {
+          status: { type: 'string', enum: ['pending_pick', 'picking', 'packed_ready', 'handed_over'] },
+          package_weight_gram: { type: 'integer', example: 650 },
+          packer_name: { type: 'string', example: 'Quản lý kho' },
+          note: { type: 'string', example: 'Đã đóng thùng chuẩn chống sốc' }
+        }
+      },
+      BffCreatePromotionPayload: {
+        type: 'object',
+        required: ['code', 'name', 'promo_type', 'discount_value'],
+        properties: {
+          code: { type: 'string', example: 'TET2026' },
+          name: { type: 'string', example: 'Ưu đãi Tết giảm 100k' },
+          promo_type: { type: 'string', enum: ['percent', 'fixed', 'bulk_tier'] },
+          discount_value: { type: 'number', example: 100000 },
+          min_order_amount: { type: 'number', example: 600000 },
+          min_total_qty: { type: 'integer', example: 1 },
+          max_discount: { type: 'number', example: 100000 },
+          usage_limit: { type: 'integer', example: 50 },
+          is_auto: { type: 'boolean', example: false }
+        }
       }
     }
   },
@@ -78,7 +115,7 @@ const bffOpenApiSpec = {
     '/api/auth/login': {
       post: {
         tags: [T_AUTH],
-        summary: 'Đăng nhập Web Hub (cấp Cookie JWT HttpOnly + SameSite=Strict)',
+        summary: 'Đăng nhập Web Hub (cấp Cookie JWT HttpOnly + SameSite=Strict cho 3 vai trò)',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: { $ref: '#/components/schemas/BffLoginPayload' } } }
@@ -89,7 +126,7 @@ const bffOpenApiSpec = {
     '/api/auth/me': {
       get: {
         tags: [T_AUTH],
-        summary: 'Kiểm tra phiên đăng nhập và vai trò (admin / staff)',
+        summary: 'Kiểm tra phiên đăng nhập và vai trò (admin / warehouse / staff)',
         responses: { 200: { description: 'Phiên hợp lệ' }, 401: { description: 'Chưa đăng nhập' } }
       }
     },
@@ -103,8 +140,8 @@ const bffOpenApiSpec = {
     '/api/conversations': {
       get: {
         tags: [T_CHAT],
-        summary: 'Danh sách hội thoại Facebook/Zalo sắp theo tin nhắn mới nhất',
-        responses: { 200: { description: 'Danh sách hội thoại kèm last_message_id và trạng thái đơn' } }
+        summary: 'Danh sách hội thoại Facebook/Zalo sắp theo tin nhắn mới nhất (staff & admin)',
+        responses: { 200: { description: 'Danh sách hội thoại kèm trạng thái đơn' }, 403: { description: 'Chặn vai trò warehouse' } }
       }
     },
     '/api/conversations/{conversationId}/messages': {
@@ -128,7 +165,7 @@ const bffOpenApiSpec = {
     '/api/orders': {
       get: {
         tags: [T_ORDERS],
-        summary: 'Danh sách đơn hàng 5 kênh (phân trang, sắp xếp, tìm kiếm substring ngày-giờ/mã/SKU)',
+        summary: 'Danh sách đơn hàng 5 kênh (phân trang, sắp xếp, tìm kiếm substring, kèm trạng thái kho & khuyến mãi)',
         parameters: [
           qParam('page', 'integer', 'Trang hiện tại (>= 1)', { default: 1, minimum: 1 }),
           qParam('limit', 'integer', 'Số bản ghi mỗi trang (1..100)', { default: 10, minimum: 1, maximum: 100 }),
@@ -137,8 +174,8 @@ const bffOpenApiSpec = {
             enum: ['all', 'draft', 'processing', 'dispatching', 'pushed_to_vietship', 'packed', 'shipping', 'delivered', 'returned', 'cancelled'],
             default: 'all'
           }),
-          qParam('q', 'string', 'Từ khóa tìm kiếm substring (VD: 12/12, 12-12, 17:49, LP0001, 0915, AW-HOOD, VNPOST...)'),
-          qParam('searchBy', 'string', 'Phạm vi tìm kiếm từ khóa', {
+          qParam('q', 'string', 'Từ khóa tìm kiếm substring (ngày-giờ, mã đơn, SĐT, SKU, vận đơn)'),
+          qParam('searchBy', 'string', 'Phạm vi tìm kiếm', {
             enum: ['all', 'date', 'order_code', 'customer', 'sku', 'tracking', 'total'],
             default: 'all'
           }),
@@ -148,19 +185,26 @@ const bffOpenApiSpec = {
           }),
           qParam('sortDir', 'string', 'Chiều sắp xếp', { enum: ['desc', 'asc'], default: 'desc' })
         ],
-        responses: { 200: { description: 'Danh sách đơn đã che PII SĐT kèm metadata phân trang (total, totalPages, page, limit)' } }
+        responses: { 200: { description: 'Danh sách đơn đã che PII SĐT kèm metadata phân trang' } }
+      }
+    },
+    '/api/orders/preview-pricing': {
+      post: {
+        tags: [T_ORDERS],
+        summary: 'Xem trước ưu đãi mua nhiều & kiểm tra mã giảm giá phía server cho Cột 3',
+        responses: { 200: { description: 'Chi tiết tạm tính, giảm mua nhiều, giảm voucher và tổng thanh toán' }, 400: { description: 'Mã giảm giá không hợp lệ' } }
       }
     },
     '/api/orders/{orderId}': {
       get: {
         tags: [T_ORDERS],
-        summary: 'Chi tiết 1 đơn hàng (trả SĐT đầy đủ cho nhân viên đã đăng nhập)',
+        summary: 'Chi tiết 1 đơn hàng (SĐT đầy đủ, trạng thái kho, giảm giá, số đơn khách quen)',
         parameters: [pathIdParam('orderId', 'ID đơn hàng')],
-        responses: { 200: { description: 'Chi tiết đơn hàng và danh sách sản phẩm' }, 404: { description: 'Không tìm thấy đơn' } }
+        responses: { 200: { description: 'Chi tiết đơn hàng' }, 404: { description: 'Không tìm thấy đơn' } }
       },
       put: {
         tags: [T_ORDERS],
-        summary: 'Lưu chỉnh sửa đơn nháp (địa chỉ, SĐT, danh sách SKU/số lượng)',
+        summary: 'Lưu chỉnh sửa đơn nháp (địa chỉ, SĐT, SKU/số lượng, mã voucher)',
         parameters: [pathIdParam('orderId', 'ID đơn nháp')],
         requestBody: {
           required: true,
@@ -172,15 +216,15 @@ const bffOpenApiSpec = {
     '/api/orders/{orderId}/confirm': {
       post: {
         tags: [T_ORDERS],
-        summary: 'Chốt đơn nháp -> processing (giữ tồn kho có khóa SKU chờ gom đợt)',
+        summary: 'Chốt đơn nháp -> processing (khóa kho + tính KM & trừ lượt voucher + tạo phiếu kho + ghi sổ cái)',
         parameters: [pathIdParam('orderId', 'ID đơn nháp')],
-        responses: { 200: { description: 'Đã chốt vào hàng chờ gom đợt' }, 409: { description: 'Vượt tồn kho hoặc trạng thái không hợp lệ' } }
+        responses: { 200: { description: 'Đã chốt vào hàng chờ gom đợt' }, 409: { description: 'Vượt tồn kho hoặc hết lượt voucher' } }
       }
     },
     '/api/orders/{orderId}/cancel': {
       post: {
         tags: [T_ORDERS],
-        summary: 'Hủy đơn nháp hoặc đơn chờ gom đợt (tự nhả tồn kho & xóa phiên Redis)',
+        summary: 'Hủy đơn nháp hoặc đơn chờ gom đợt (tự hoàn tồn kho & ghi sổ cái cancel_restore)',
         parameters: [pathIdParam('orderId', 'ID đơn hàng')],
         responses: { 200: { description: 'Đã hủy đơn' }, 409: { description: 'Không thể hủy đơn đã bàn giao VietShip' } }
       }
@@ -188,36 +232,60 @@ const bffOpenApiSpec = {
     '/api/orders/{orderId}/express-push': {
       post: {
         tags: [T_ORDERS],
-        summary: 'Đẩy Hỏa tốc ngay 1 đơn sang VietShip (chỉ admin)',
+        summary: 'Đẩy Hỏa tốc ngay 1 đơn sang VietShip (warehouse & admin; chặn staff 403)',
         parameters: [pathIdParam('orderId', 'ID đơn ở trạng thái processing')],
-        responses: { 200: { description: 'Đã đẩy VietShip và xếp FIFO báo mã vận đơn' }, 403: { description: 'Yêu cầu quyền admin' } }
+        responses: { 200: { description: 'Đã đẩy VietShip và xếp FIFO báo mã vận đơn' }, 403: { description: 'Yêu cầu quyền warehouse hoặc admin' } }
       }
     },
     '/api/orders/batch/summary': {
       get: {
         tags: [T_ORDERS],
-        summary: 'Thống kê đơn chờ gom đợt, dự kiến gộp kiện và đếm ngược Cut-off',
+        summary: 'Thống kê đơn chờ gom đợt (Storefront + FB + Zalo), dự kiến gộp kiện và đếm ngược Cut-off',
         responses: { 200: { description: 'Thông tin đợt gom vận chuyển' } }
       }
     },
     '/api/orders/batch/dispatch': {
       post: {
         tags: [T_ORDERS],
-        summary: 'Gom kiện xuyên kênh và đẩy toàn bộ đợt chờ sang VietShip (chỉ admin)',
-        responses: { 200: { description: 'Kết quả đẩy đợt và số kiện tiết kiệm được' }, 403: { description: 'Yêu cầu quyền admin' } }
+        summary: 'Gom kiện xuyên kênh và đẩy toàn bộ đợt chờ sang VietShip (warehouse & admin; chặn staff 403)',
+        responses: { 200: { description: 'Kết quả đẩy đợt và số kiện tiết kiệm được' }, 403: { description: 'Yêu cầu quyền warehouse hoặc admin' } }
       }
     },
     '/api/orders/gold-summary': {
       get: {
         tags: [T_ORDERS],
-        summary: 'Tổng hợp KPI tầng Gold (doanh thu, tỷ lệ chuyển đổi, đơn theo 5 kênh)',
+        summary: 'Tổng hợp KPI tầng Gold thời gian thực (doanh thu, chuyển đổi, đồng bộ, tiết kiệm gom kiện & giảm giá)',
         responses: { 200: { description: 'Dữ liệu KPI tầng Gold' } }
+      }
+    },
+    '/api/orders/analytics/periodic': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Thống kê định kỳ theo Ngày / Tuần / Tháng / Quý từ Gold View v_periodic_revenue (chỉ admin)',
+        parameters: [
+          qParam('period', 'string', 'Mức kỳ báo cáo', { enum: ['day', 'week', 'month', 'quarter'], default: 'day' }),
+          qParam('from', 'string', 'Ngày bắt đầu (YYYY-MM-DD)'),
+          qParam('to', 'string', 'Ngày kết thúc (YYYY-MM-DD)')
+        ],
+        responses: { 200: { description: 'Chuỗi doanh thu định kỳ, phân bổ 5 kênh và Top 10 SKU' }, 403: { description: 'Chỉ admin được xem' } }
+      }
+    },
+    '/api/orders/analytics/export.csv': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Xuất báo cáo thống kê định kỳ định dạng CSV UTF-8 BOM mở chuẩn Excel (chỉ admin)',
+        parameters: [
+          qParam('period', 'string', 'Mức kỳ báo cáo', { enum: ['day', 'week', 'month', 'quarter'], default: 'day' }),
+          qParam('from', 'string', 'Ngày bắt đầu (YYYY-MM-DD)'),
+          qParam('to', 'string', 'Ngày kết thúc (YYYY-MM-DD)')
+        ],
+        responses: { 200: { description: 'Tệp CSV UTF-8 BOM' }, 403: { description: 'Chỉ admin được xuất' } }
       }
     },
     '/api/orders/catalog': {
       get: {
         tags: [T_ORDERS],
-        summary: 'Danh mục 290 SKU AW Store kèm tồn kho live (khả dụng / giữ nháp / đã xuất)',
+        summary: 'Danh mục 290 SKU đọc trực tiếp từ inventory_items PostgreSQL kèm tồn live',
         responses: { 200: { description: 'Danh mục 290 SKU live' } }
       }
     },
@@ -228,12 +296,95 @@ const bffOpenApiSpec = {
         parameters: [
           qParam('channel', 'string', 'Kênh hội thoại', { enum: ['facebook', 'zalo'] }),
           qParam('sender_id', 'string', 'PSID Facebook hoặc UID Zalo'),
-          qParam('customer_id', 'integer', 'ID khách hàng (nếu đã định danh)')
+          qParam('customer_id', 'integer', 'ID khách hàng')
         ],
         responses: { 200: { description: 'Đơn Silver và ngữ cảnh Redis draft_ctx' } }
       }
     },
-    '/api/admin/replay-dlq': {
+    '/api/warehouse/inventory': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Danh sách tồn kho thực 290 SKU kèm cảnh báo sắp hết hàng (warehouse & admin)',
+        parameters: [
+          qParam('q', 'string', 'Tìm theo SKU hoặc tên sản phẩm'),
+          qParam('category', 'string', 'Lọc theo danh mục'),
+          qParam('lowStockOnly', 'boolean', 'Chỉ hiển thị SKU sắp hết / hết hàng')
+        ],
+        responses: { 200: { description: 'Bảng tồn kho 290 SKU và tổng hợp kho' }, 403: { description: 'Chặn staff' } }
+      }
+    },
+    '/api/warehouse/import': {
+      post: {
+        tags: [T_ORDERS],
+        summary: 'Nhập kho hoặc điều chỉnh tồn gốc & ghi sổ cái stock_movements (warehouse & admin)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/BffStockImportPayload' } } }
+        },
+        responses: { 200: { description: 'Cập nhật tồn gốc và ghi sổ cái thành công' }, 403: { description: 'Chặn staff' } }
+      }
+    },
+    '/api/warehouse/movements': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Lịch sử sổ cái biến động tồn kho stock_movements (warehouse & admin)',
+        parameters: [
+          qParam('sku', 'string', 'Lọc theo mã SKU'),
+          qParam('type', 'string', 'Loại biến động', { enum: ['all', 'import', 'adjust', 'sale', 'cancel_restore', 'return_restore'] }),
+          qParam('limit', 'integer', 'Số bản ghi tối đa', { default: 60 })
+        ],
+        responses: { 200: { description: 'Danh sách lịch sử nhập - xuất - hoàn kho' } }
+      }
+    },
+    '/api/warehouse/fulfillments': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Danh sách phiếu soạn & đóng gói kho cho đủ 5 kênh (warehouse & admin)',
+        parameters: [
+          qParam('status', 'string', 'Trạng thái kho', { enum: ['all', 'pending_pick', 'picking', 'packed_ready', 'handed_over'] }),
+          qParam('channel', 'string', 'Lọc kênh bán'),
+          qParam('q', 'string', 'Tìm mã đơn / khách / mã vận đơn')
+        ],
+        responses: { 200: { description: 'Danh sách phiếu đóng gói kèm thông tin kho WH-HN-01' } }
+      }
+    },
+    '/api/warehouse/fulfillments/{orderId}/status': {
+      post: {
+        tags: [T_ORDERS],
+        summary: 'Cập nhật trạng thái phiếu đóng gói kho độc lập khỏi VietShip (warehouse & admin)',
+        parameters: [pathIdParam('orderId', 'ID đơn hàng')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/BffFulfillmentStatusPayload' } } }
+        },
+        responses: { 200: { description: 'Đã cập nhật phiếu đóng gói' } }
+      }
+    },
+    '/api/promotions': {
+      get: {
+        tags: [T_ORDERS],
+        summary: 'Danh sách chương trình mua nhiều giảm giá & mã voucher',
+        responses: { 200: { description: 'Danh sách khuyến mãi' } }
+      },
+      post: {
+        tags: [T_ORDERS],
+        summary: 'Tạo mã giảm giá / chương trình khuyến mãi mới (chỉ admin)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/BffCreatePromotionPayload' } } }
+        },
+        responses: { 201: { description: 'Đã tạo khuyến mãi mới' }, 403: { description: 'Chỉ admin' } }
+      }
+    },
+    '/api/promotions/{id}': {
+      patch: {
+        tags: [T_ORDERS],
+        summary: 'Cập nhật hoặc bật/tắt mã khuyến mãi (chỉ admin)',
+        parameters: [pathIdParam('id', 'ID chương trình khuyến mãi')],
+        responses: { 200: { description: 'Đã cập nhật khuyến mãi' }, 403: { description: 'Chỉ admin' } }
+      }
+    },
+    '/api/admin/dlq/replay': {
       post: {
         tags: [T_ADMIN],
         summary: 'Phát lại các bản tin lỗi trong Dead Letter Queue từ Web Hub (chỉ admin)',

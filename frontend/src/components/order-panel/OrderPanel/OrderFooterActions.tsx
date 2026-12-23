@@ -188,7 +188,7 @@ export default function OrderFooterActions({
                 size="sm"
                 onClick={onExpressPush}
                 disabled={!canExpressPush || retryingSync || cancelling}
-                title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản trị viên (admin) mới có quyền đẩy Hỏa tốc'}
+                title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản lý kho hoặc Quản trị viên mới có quyền đẩy Hỏa tốc'}
                 className="w-full"
               >
                 {!canExpressPush ? (
@@ -240,7 +240,7 @@ export default function OrderFooterActions({
             </div>
             <div className="flex justify-between">
               <span className="text-zinc-400">Khách hàng:</span>
-              <span className="text-zinc-100 font-medium">{shippingName || '—'}</span>
+              <span className="text-zinc-100 font-medium">{shippingName || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-zinc-400">Tổng COD:</span>

@@ -14,6 +14,9 @@ export type OrderDetail = {
   order_code: string
   customer_id?: number | null
   status: 'draft' | 'processing' | 'dispatching' | 'pushed_to_vietship' | 'packed' | 'shipping' | 'delivered' | 'returned' | 'cancelled' | string
+  subtotal_amount?: number | string
+  discount_amount?: number | string
+  promotion_code?: string | null
   total_amount: number | string
   shipping_name: string
   shipping_phone: string
@@ -22,9 +25,36 @@ export type OrderDetail = {
   source_channel: string
   vietship_order_id?: string | null
   tracking_code?: string | null
+  warehouse_status?: string | null
+  customer_order_count?: number
   note?: string
   created_at: string
   items?: OrderItem[]
+}
+
+export type PricingPreview = {
+  total_qty: number
+  subtotal_amount: number
+  bulk_promo_code: string | null
+  bulk_promo_name: string | null
+  bulk_discount_amount: number
+  voucher_code: string | null
+  voucher_name: string | null
+  voucher_discount_amount: number
+  discount_amount: number
+  promotion_code: string | null
+  total_amount: number
+}
+
+export type ActiveVoucherChip = {
+  id: number
+  code: string
+  name: string
+  promo_type: string
+  discount_value: number
+  min_order_amount: number
+  is_auto: boolean
+  is_active: boolean
 }
 
 export type CatalogSkuOption = {
@@ -36,6 +66,7 @@ export type CatalogSkuOption = {
   size?: string
   stock?: number
   initial_stock?: number
+  low_stock_threshold?: number
   sold_qty?: number
   reserved_qty?: number
   available_stock?: number

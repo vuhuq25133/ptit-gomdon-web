@@ -11,8 +11,15 @@ const adminRoutes = require('./routes/adminRoutes');
 const conversationRoutes = require('./routes/conversationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const warehouseRoutes = require('./routes/warehouseRoutes');
+const promotionRoutes = require('./routes/promotionRoutes');
 const bffOpenApiSpec = require('./docs/bffOpenApiSpec');
-const { requireAuth, requireAdmin } = require('./middleware/authMiddleware');
+const {
+  requireAuth,
+  requireAdmin,
+  requireWarehouseOrAdmin,
+  requireRoles
+} = require('./middleware/authMiddleware');
 const { maskPhonesInText } = require('./utils/maskPhone');
 
 const app = express();
@@ -28,7 +35,7 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000')
   .map((o) => o.trim())
   .filter(Boolean);
 
-// Cho phép Swagger UI hợp nhất trên Middleware (:8000/docs) gọi thử BFF trong môi trường phát triển
+// Cho phép Swagger UI trên Middleware (:8000/docs) gọi thử BFF trong môi trường phát triển
 if (process.env.NODE_ENV !== 'production') {
   for (const devOrigin of ['http://localhost:8000', 'http://127.0.0.1:8000']) {
     if (!allowedOrigins.includes(devOrigin)) allowedOrigins.push(devOrigin);
@@ -65,17 +72,25 @@ app.use('/api/auth', authRoutes);
 // Nhóm route quản trị (bắt buộc admin)
 app.use('/api/admin', requireAuth, requireAdmin, adminRoutes);
 
-// Nhóm route nghiệp vụ Web Hub (bắt buộc đăng nhập qua JWT Cookie httpOnly)
-app.use('/api/conversations', requireAuth, conversationRoutes);
-app.use('/api/conversations', requireAuth, messageRoutes);
+// Nhóm route Hộp thư Chat 2 chiều (staff & admin; chặn warehouse 403)
+app.use('/api/conversations', requireAuth, requireRoles('admin', 'staff'), conversationRoutes);
+app.use('/api/conversations', requireAuth, requireRoles('admin', 'staff'), messageRoutes);
+
+// Nhóm route Đơn hàng & Thống kê (kiểm tra quyền chi tiết theo từng route trong orderRoutes)
 app.use('/api/orders', requireAuth, orderRoutes);
+
+// Nhóm route Quản lý Kho & Đóng gói 5 kênh (warehouse & admin; chặn staff 403)
+app.use('/api/warehouse', requireAuth, requireWarehouseOrAdmin, warehouseRoutes);
+
+// Nhóm route Khuyến mãi & Mã giảm giá (GET cho user đã login; POST/PATCH chỉ admin)
+app.use('/api/promotions', requireAuth, promotionRoutes);
 
 // Tách riêng JSON 404 cho /api/* trước khi fallback sang SPA index.html
 app.use('/api', (_req, res) => {
   res.status(404).json({ success: false, error: 'Route API không tồn tại.' });
 });
 
-// Single-Port Bundle (benchmark Musi): production phục vụ luôn bản build React trên 1 cổng duy nhất
+// Single-Port Bundle: production phục vụ luôn bản build React trên 1 cổng duy nhất
 if (process.env.NODE_ENV === 'production') {
   const distDir = path.resolve(__dirname, '../../frontend/dist');
   const indexHtml = path.join(distDir, 'index.html');

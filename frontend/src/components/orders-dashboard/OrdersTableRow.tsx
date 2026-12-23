@@ -1,4 +1,4 @@
-import { Check, Copy, Loader2, Lock, Zap } from 'lucide-react'
+import { Check, Copy, Loader2, Lock, Tag, Users, Zap } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
@@ -6,6 +6,7 @@ import {
   CHANNEL_META,
   formatAddressDisplay,
   renderStatusBadge,
+  renderWarehouseStatusBadge,
   type UnifiedOrder
 } from './orderDashboardShared'
 
@@ -31,6 +32,8 @@ export default function OrdersTableRow({
   onExpressPush
 }: OrdersTableRowProps) {
   const chMeta = CHANNEL_META[ord.source_channel] || { label: ord.source_channel, dotCls: 'bg-zinc-400' }
+  const discountAmt = Number(ord.discount_amount || 0)
+  const customerOrderCount = Number(ord.customer_order_count || 0)
 
   return (
     <TableRow onClick={onSelect} className="cursor-pointer">
@@ -52,7 +55,15 @@ export default function OrdersTableRow({
         </Badge>
       </TableCell>
       <TableCell className="max-w-[240px]">
-        <p className="font-medium text-zinc-100 truncate">{ord.shipping_name}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="font-medium text-zinc-100 truncate">{ord.shipping_name}</p>
+          {customerOrderCount > 1 && (
+            <Badge variant="teal" className="px-1.5 py-0 text-[9.5px] shrink-0" title="Khách hàng có nhiều đơn trên hệ thống">
+              <Users className="w-2.5 h-2.5" strokeWidth={1.75} />
+              {customerOrderCount} đơn
+            </Badge>
+          )}
+        </div>
         <p className="font-mono text-[11px] text-zinc-300 mt-0.5">{ord.shipping_phone}</p>
         <p className="text-[11px] text-zinc-500 truncate mt-0.5" title={formatAddressDisplay(ord.shipping_address, ord.shipping_city)}>
           {formatAddressDisplay(ord.shipping_address, ord.shipping_city)}
@@ -69,10 +80,22 @@ export default function OrdersTableRow({
           ))}
         </div>
       </TableCell>
-      <TableCell className="text-right whitespace-nowrap font-mono font-semibold text-zinc-100 tabular-nums">
-        {Number(ord.total_amount || 0).toLocaleString('vi-VN')} đ
+      <TableCell className="text-right whitespace-nowrap font-mono tabular-nums">
+        <p className="font-semibold text-zinc-100">{Number(ord.total_amount || 0).toLocaleString('vi-VN')} đ</p>
+        {discountAmt > 0 && (
+          <p className="text-[10px] text-emerald-400 mt-0.5 inline-flex items-center gap-1 justify-end">
+            <Tag className="w-2.5 h-2.5" strokeWidth={1.75} />
+            <span>-{discountAmt.toLocaleString('vi-VN')} đ</span>
+            {ord.promotion_code && <span className="text-zinc-400">({ord.promotion_code})</span>}
+          </p>
+        )}
       </TableCell>
-      <TableCell className="whitespace-nowrap">{renderStatusBadge(ord.status)}</TableCell>
+      <TableCell className="whitespace-nowrap">
+        <div className="flex flex-col items-start gap-1">
+          {renderStatusBadge(ord.status)}
+          {renderWarehouseStatusBadge(ord.warehouse_status)}
+        </div>
+      </TableCell>
       <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
         {ord.tracking_code ? (
           <div className="space-y-0.5">
@@ -98,7 +121,7 @@ export default function OrdersTableRow({
             variant="express"
             onClick={() => onExpressPush(ord.id)}
             disabled={!canExpressPush || pushingOrderId === ord.id}
-            title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản trị viên (admin) mới có quyền đẩy Hỏa tốc'}
+            title={canExpressPush ? 'Đẩy Hỏa tốc ngay sang VietShip' : 'Chỉ Quản lý kho hoặc Quản trị viên mới có quyền đẩy Hỏa tốc'}
           >
             {!canExpressPush ? (
               <Lock className="w-3 h-3" strokeWidth={1.75} />
@@ -110,7 +133,7 @@ export default function OrdersTableRow({
             <span>{pushingOrderId === ord.id ? 'Đang đẩy...' : 'Đẩy hỏa tốc'}</span>
           </Button>
         ) : (
-          <span className="font-mono text-[11px] text-zinc-600">—</span>
+          <span className="font-mono text-[11px] text-zinc-600">-</span>
         )}
       </TableCell>
     </TableRow>

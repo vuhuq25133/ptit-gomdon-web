@@ -21,6 +21,12 @@ function loadConfiguredAccounts() {
     accounts.push({ username: adminUser, hash: adminHash, role: 'admin', display_name: 'Quản trị viên' });
   }
 
+  const warehouseUser = (process.env.WAREHOUSE_USER || '').trim().toLowerCase();
+  const warehouseHash = (process.env.WAREHOUSE_PASS_HASH || '').trim();
+  if (warehouseUser && warehouseHash) {
+    accounts.push({ username: warehouseUser, hash: warehouseHash, role: 'warehouse', display_name: 'Quản lý kho' });
+  }
+
   const staffUser = (process.env.STAFF_USER || '').trim().toLowerCase();
   const staffHash = (process.env.STAFF_PASS_HASH || '').trim();
   if (staffUser && staffHash) {
@@ -33,7 +39,7 @@ function getClientIp(req) {
   return String(req.ip || req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '');
 }
 
-// POST /api/auth/login — Xác thực tài khoản .env (bcrypt), chống brute-force Redis, cấp JWT Cookie httpOnly
+// POST /api/auth/login - Xác thực tài khoản .env (bcrypt), chống brute-force Redis, cấp JWT Cookie httpOnly
 const login = async (req, res, next) => {
   try {
     const maxAttempts = parseInt(process.env.LOGIN_RATE_LIMIT_MAX || '5', 10);
@@ -74,7 +80,8 @@ const login = async (req, res, next) => {
       username: matched.username,
       role: matched.role,
       display_name: matched.display_name,
-      is_admin: matched.role === 'admin'
+      is_admin: matched.role === 'admin',
+      is_warehouse: matched.role === 'warehouse'
     };
     const token = signAuthToken(userInfo);
     res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
@@ -84,19 +91,19 @@ const login = async (req, res, next) => {
   }
 };
 
-// POST /api/auth/logout — Xóa cookie phiên đăng nhập
+// POST /api/auth/logout - Xóa cookie phiên đăng nhập
 const logout = (_req, res) => {
   const { maxAge: _ignore, ...clearOpts } = getAuthCookieOptions();
   res.clearCookie(AUTH_COOKIE_NAME, clearOpts);
   return res.json({ success: true });
 };
 
-// GET /api/auth/me — Trả thông tin người dùng hiện tại (bắt buộc đăng nhập -> 401 nếu chưa login)
+// GET /api/auth/me - Trả thông tin người dùng hiện tại (bắt buộc đăng nhập -> 401 nếu chưa login)
 const getMe = (req, res) => {
   return res.json({ success: true, user: req.user });
 };
 
-// GET /api/auth/session — Kiểm tra phiên khi mở trang (luôn trả 200 để tránh báo đỏ 401 trong Console)
+// GET /api/auth/session - Kiểm tra phiên khi mở trang (luôn trả 200 để tránh báo đỏ 401 trong Console)
 const getSession = (req, res) => {
   const user = decodeAuthCookie(req);
   return res.json({ success: true, authenticated: Boolean(user), user });

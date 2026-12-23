@@ -7,10 +7,13 @@ const batchCtrl = require('./orderBatchController');
 module.exports = {
   getCatalog: analyticsCtrl.getCatalog,
   getGoldSummary: analyticsCtrl.getGoldSummary,
+  getPeriodicAnalytics: analyticsCtrl.getPeriodicAnalytics,
+  exportPeriodicCsv: analyticsCtrl.exportPeriodicCsv,
   getAllOrders: queryCtrl.getAllOrders,
   getOrderDetail: queryCtrl.getOrderDetail,
   getDraftContext: queryCtrl.getDraftContext,
   getDraftOrder: queryCtrl.getDraftOrder,
+  previewOrderPricing: mutationCtrl.previewOrderPricing,
   applyDraftConflict: mutationCtrl.applyDraftConflict,
   saveDraftOrder: mutationCtrl.saveDraftOrder,
   confirmOrder: mutationCtrl.confirmOrder,

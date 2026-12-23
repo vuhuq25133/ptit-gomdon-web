@@ -17,7 +17,13 @@ const queryLatestSilverOrder = async (customerId, channel) => {
     SELECT
       o.id, o.order_code, o.source_channel, o.customer_id, o.status,
       o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
+      o.subtotal_amount, o.discount_amount, o.promotion_code,
       o.total_amount, o.vietship_order_id, o.tracking_code, o.note, o.created_at,
+      wf.status AS warehouse_status, wf.warehouse_code,
+      (
+        SELECT COUNT(*)::int FROM orders o2
+        WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('cancelled', 'returned')
+      ) AS customer_order_count,
       COALESCE(
         json_agg(
           json_build_object(
@@ -29,8 +35,9 @@ const queryLatestSilverOrder = async (customerId, channel) => {
       ) AS items
     FROM orders o
     LEFT JOIN order_items oi ON oi.order_id = o.id
+    LEFT JOIN warehouse_fulfillments wf ON wf.order_id = o.id
     WHERE o.customer_id = $1 ${channelClause} AND o.status IN (${ACTIVE_STATUSES_SQL})
-    GROUP BY o.id
+    GROUP BY o.id, wf.status, wf.warehouse_code
     ORDER BY
       (CASE WHEN o.status = 'draft' THEN 0 WHEN o.status IN ('processing', 'dispatching') THEN 1 ELSE 2 END),
       COALESCE(o.updated_at, o.created_at) DESC
@@ -83,15 +90,22 @@ const getAllOrders = async (req, res) => {
         COUNT(*) OVER()::int AS _total_count,
         o.id, o.order_code, o.source_channel, o.source_order_id, o.customer_id, o.status,
         o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
+        o.subtotal_amount, o.discount_amount, o.promotion_code,
         o.total_amount, o.vietship_order_id, o.tracking_code, o.note, o.created_at, o.updated_at,
+        wf.status AS warehouse_status, wf.warehouse_code, wf.package_weight_gram, wf.packed_at, wf.handed_over_at,
+        (
+          SELECT COUNT(*)::int FROM orders o2
+          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('cancelled', 'returned')
+        ) AS customer_order_count,
         COALESCE(
           json_agg(json_build_object('id', oi.id, 'sku', oi.sku, 'name', oi.product_name, 'quantity', oi.quantity, 'unit_price', oi.price))
           FILTER (WHERE oi.id IS NOT NULL), '[]'::json
         ) AS items
       FROM orders o
       LEFT JOIN order_items oi ON oi.order_id = o.id
+      LEFT JOIN warehouse_fulfillments wf ON wf.order_id = o.id
       ${whereClause}
-      GROUP BY o.id
+      GROUP BY o.id, wf.status, wf.warehouse_code, wf.package_weight_gram, wf.packed_at, wf.handed_over_at
       ORDER BY ${sortExpr} ${sortDir}, o.id DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx};
     `, queryParams);
@@ -128,7 +142,7 @@ const getAllOrders = async (req, res) => {
   }
 };
 
-// GET /api/orders/:orderId — Chi tiết 1 đơn hàng (trả SĐT đầy đủ cho nhân viên đã đăng nhập)
+// GET /api/orders/:orderId - Chi tiết 1 đơn hàng (trả SĐT đầy đủ cho nhân viên đã đăng nhập)
 const getOrderDetail = async (req, res) => {
   const orderId = Number(req.params.orderId);
   if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -139,15 +153,23 @@ const getOrderDetail = async (req, res) => {
       SELECT
         o.id, o.order_code, o.source_channel, o.source_order_id, o.customer_id, o.status,
         o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
+        o.subtotal_amount, o.discount_amount, o.promotion_code,
         o.total_amount, o.vietship_order_id, o.tracking_code, o.note, o.created_at, o.updated_at,
+        wf.status AS warehouse_status, wf.warehouse_code, wf.package_weight_gram, wf.packer_name,
+        wf.note AS warehouse_note, wf.packed_at, wf.handed_over_at,
+        (
+          SELECT COUNT(*)::int FROM orders o2
+          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('cancelled', 'returned')
+        ) AS customer_order_count,
         COALESCE(
           json_agg(json_build_object('id', oi.id, 'sku', oi.sku, 'name', oi.product_name, 'quantity', oi.quantity, 'unit_price', oi.price))
           FILTER (WHERE oi.id IS NOT NULL), '[]'::json
         ) AS items
       FROM orders o
       LEFT JOIN order_items oi ON oi.order_id = o.id
+      LEFT JOIN warehouse_fulfillments wf ON wf.order_id = o.id
       WHERE o.id = $1
-      GROUP BY o.id
+      GROUP BY o.id, wf.status, wf.warehouse_code, wf.package_weight_gram, wf.packer_name, wf.note, wf.packed_at, wf.handed_over_at
       LIMIT 1;
     `, [orderId]);
     if (rows.length === 0) {
