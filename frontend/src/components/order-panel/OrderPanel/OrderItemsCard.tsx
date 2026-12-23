@@ -270,7 +270,7 @@ export default function OrderItemsCard({
                     onApplyVoucher()
                   }
                 }}
-                placeholder="VD: AW50K, PTIT15"
+                placeholder="VD: AW50, XMAS15"
                 className="h-8 font-mono uppercase text-xs bg-[#14161A]"
               />
               {appliedVoucherCode ? (

@@ -206,6 +206,7 @@ export default function WarehousePage() {
   const [slipWeight, setSlipWeight] = useState('500')
   const [slipNote, setSlipNote] = useState('')
   const [savingSlip, setSavingSlip] = useState(false)
+  const [slipFeedback, setSlipFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null)
 
   const fetchAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -378,16 +379,27 @@ export default function WarehousePage() {
       })
       const json = await res.json().catch(() => ({}))
       if (res.ok && json?.success) {
-        setToast({ type: 'success', text: `Đã cập nhật trạng thái phiếu kho đơn ${row.order_code}.` })
+        const savedWeight = json.data?.package_weight_gram ?? extra?.weight ?? row.package_weight_gram
+        const savedNote = json.data?.note ?? (extra?.note !== undefined ? extra.note : row.warehouse_note)
+        setToast({ type: 'success', text: `Đã cập nhật phiếu kho đơn ${row.order_code} (${savedWeight || 500}g).` })
         if (slipOrder && slipOrder.order_id === row.order_id) {
-          setSlipOrder((prev) => (prev ? { ...prev, warehouse_status: nextStatus, package_weight_gram: extra?.weight ?? prev.package_weight_gram } : null))
+          setSlipOrder((prev) => (prev ? { ...prev, warehouse_status: nextStatus, package_weight_gram: savedWeight, warehouse_note: savedNote } : null))
+          setSlipFeedback({ type: 'success', text: `Đã lưu cân nặng ${savedWeight || 500}g thành công.` })
         }
         await fetchAll(true)
       } else {
-        setToast({ type: 'warning', text: json?.error || 'Không thể cập nhật phiếu kho.' })
+        const errText = json?.error || 'Không thể cập nhật phiếu kho.'
+        setToast({ type: 'warning', text: errText })
+        if (slipOrder && slipOrder.order_id === row.order_id) {
+          setSlipFeedback({ type: 'warning', text: errText })
+        }
       }
     } catch {
-      setToast({ type: 'warning', text: 'Lỗi kết nối khi cập nhật trạng thái kho.' })
+      const errText = 'Lỗi kết nối khi cập nhật trạng thái kho.'
+      setToast({ type: 'warning', text: errText })
+      if (slipOrder && slipOrder.order_id === row.order_id) {
+        setSlipFeedback({ type: 'warning', text: errText })
+      }
     } finally {
       setUpdatingOrderId(null)
     }
@@ -449,14 +461,21 @@ export default function WarehousePage() {
     setSlipOrder(row)
     setSlipWeight(String(row.package_weight_gram || 500))
     setSlipNote(row.warehouse_note || '')
+    setSlipFeedback(null)
   }
 
   const handleSaveSlipMetadata = async () => {
     if (!slipOrder || savingSlip) return
+    const parsedWeight = parseInt(slipWeight, 10)
+    if (!Number.isInteger(parsedWeight) || parsedWeight <= 0 || parsedWeight > 50000) {
+      setSlipFeedback({ type: 'warning', text: 'Cân nặng gói hàng phải từ 1 đến 50.000 gram.' })
+      return
+    }
     setSavingSlip(true)
+    setSlipFeedback(null)
     try {
       await handleAdvanceFulfillment(slipOrder, slipOrder.warehouse_status, {
-        weight: parseInt(slipWeight, 10) || 500,
+        weight: parsedWeight,
         note: slipNote
       })
     } finally {
@@ -1237,33 +1256,80 @@ export default function WarehousePage() {
                   </div>
                 </div>
 
-                <div className="no-print grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-zinc-400 block">Cân nặng đóng gói (gram)</label>
-                    <Input
-                      type="number"
-                      value={slipWeight}
-                      onChange={(e) => setSlipWeight(e.target.value)}
-                      className="bg-[#090A0C] font-mono"
-                    />
+                {(() => {
+                  const canEditSlip = slipOrder.warehouse_status === 'picking' || slipOrder.warehouse_status === 'packed_ready'
+                  return (
+                    <>
+                      <div className="no-print grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400 block">Cân nặng đóng gói (gram)</label>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={50000}
+                            disabled={!canEditSlip}
+                            value={slipWeight}
+                            onChange={(e) => { setSlipWeight(e.target.value); setSlipFeedback(null) }}
+                            className="bg-[#090A0C] font-mono disabled:opacity-60"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400 block">Ghi chú đóng gói</label>
+                          <Input
+                            disabled={!canEditSlip}
+                            value={slipNote}
+                            onChange={(e) => { setSlipNote(e.target.value); setSlipFeedback(null) }}
+                            placeholder={canEditSlip ? 'VD: Bọc chống sốc 2 lớp' : 'Không có ghi chú'}
+                            className="bg-[#090A0C] disabled:opacity-60"
+                          />
+                        </div>
+                      </div>
+
+                      {slipOrder.warehouse_status === 'pending_pick' && (
+                        <div className="no-print rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                          <span>Đơn đang ở trạng thái Chờ soạn. Hãy bấm Bắt đầu soạn trước khi cân hàng &amp; lưu cân nặng.</span>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            disabled={updatingOrderId === slipOrder.order_id}
+                            onClick={() => void handleAdvanceFulfillment(slipOrder, 'picking')}
+                            className="shrink-0"
+                          >
+                            Bắt đầu soạn
+                          </Button>
+                        </div>
+                      )}
+
+                      {slipOrder.warehouse_status === 'handed_over' && (
+                        <div className="no-print rounded-md border border-white/[0.08] bg-[#14161A] px-2.5 py-1.5 text-[11px] text-zinc-400">
+                          Kiện hàng đã bàn giao ĐVVC - thông tin cân nặng đã khóa chỉ đọc (chỉ hỗ trợ xem &amp; in lại phiếu).
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
+
+                {slipFeedback && (
+                  <div
+                    className={`no-print rounded-md border px-2.5 py-1.5 text-[11px] ${
+                      slipFeedback.type === 'success'
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                    }`}
+                  >
+                    {slipFeedback.text}
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-zinc-400 block">Ghi chú đóng gói</label>
-                    <Input
-                      value={slipNote}
-                      onChange={(e) => setSlipNote(e.target.value)}
-                      placeholder="VD: Bọc chống sốc 2 lớp"
-                      className="bg-[#090A0C]"
-                    />
-                  </div>
-                </div>
+                )}
               </div>
 
               <DialogFooter className="no-print">
-                <Button type="button" variant="secondary" onClick={() => void handleSaveSlipMetadata()} disabled={savingSlip}>
-                  {savingSlip ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  <span>Lưu cân nặng</span>
-                </Button>
+                {(slipOrder.warehouse_status === 'picking' || slipOrder.warehouse_status === 'packed_ready') && (
+                  <Button type="button" variant="secondary" onClick={() => void handleSaveSlipMetadata()} disabled={savingSlip}>
+                    {savingSlip ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                    <span>Lưu cân nặng</span>
+                  </Button>
+                )}
                 <Button type="button" onClick={() => window.print()}>
                   <Printer className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>In phiếu đóng gói</span>

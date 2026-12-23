@@ -390,21 +390,40 @@ const updateFulfillmentStatus = async (req, res) => {
       return res.status(409).json({ success: false, error: 'Không thể tạo/đóng gói phiếu kho cho đơn nháp hoặc đơn đã hủy.' });
     }
 
+    const curFulRes = await pool.query(
+      'SELECT status FROM warehouse_fulfillments WHERE order_id = $1 LIMIT 1;',
+      [orderId]
+    );
+    const currentFulStatus = curFulRes.rows?.[0]?.status || 'pending_pick';
+    if (currentFulStatus === 'handed_over') {
+      return res.status(409).json({
+        success: false,
+        error: 'Kiện hàng đã bàn giao ĐVVC, không thể chỉnh sửa cân nặng hay trạng thái phiếu kho.'
+      });
+    }
+    const isEditingWeightOrNote = (weightRaw !== undefined && weightRaw !== null && weightRaw !== '') || (note !== null && note !== '');
+    if (nextStatus === 'pending_pick' && isEditingWeightOrNote) {
+      return res.status(409).json({
+        success: false,
+        error: 'Vui lòng bấm "Bắt đầu soạn" trước khi nhập cân nặng hoặc ghi chú đóng gói.'
+      });
+    }
+
     const { rows } = await pool.query(
       `
       INSERT INTO warehouse_fulfillments (
         order_id, status, warehouse_code, packer_name, package_weight_gram, note, packed_at, handed_over_at, updated_at
       ) VALUES (
-        $1, $2, $3, $4, COALESCE($5, 500), $6,
-        CASE WHEN $2 IN ('packed_ready', 'handed_over') THEN NOW() ELSE NULL END,
-        CASE WHEN $2 = 'handed_over' THEN NOW() ELSE NULL END,
+        $1::int, $2::varchar, $3::varchar, $4::varchar, COALESCE($5::int, 500), $6::text,
+        CASE WHEN $2::varchar IN ('packed_ready', 'handed_over') THEN NOW() ELSE NULL END,
+        CASE WHEN $2::varchar = 'handed_over' THEN NOW() ELSE NULL END,
         NOW()
       )
       ON CONFLICT (order_id) DO UPDATE SET
         status = EXCLUDED.status,
         packer_name = COALESCE(EXCLUDED.packer_name, warehouse_fulfillments.packer_name),
-        package_weight_gram = COALESCE($5, warehouse_fulfillments.package_weight_gram),
-        note = COALESCE($6, warehouse_fulfillments.note),
+        package_weight_gram = COALESCE($5::int, warehouse_fulfillments.package_weight_gram),
+        note = COALESCE($6::text, warehouse_fulfillments.note),
         packed_at = CASE
           WHEN EXCLUDED.status IN ('packed_ready', 'handed_over') THEN COALESCE(warehouse_fulfillments.packed_at, NOW())
           ELSE warehouse_fulfillments.packed_at

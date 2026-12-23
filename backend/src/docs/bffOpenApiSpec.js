@@ -60,7 +60,7 @@ const bffOpenApiSpec = {
           shipping_address: { type: 'string', example: '88 Cầu Giấy' },
           shipping_city: { type: 'string', example: 'Hà Nội' },
           note: { type: 'string', example: 'Gọi trước khi giao' },
-          promotion_code: { type: 'string', example: 'AW50K' },
+          promotion_code: { type: 'string', example: 'AW50' },
           items: {
             type: 'array',
             items: {
@@ -382,6 +382,16 @@ const bffOpenApiSpec = {
         summary: 'Cập nhật hoặc bật/tắt mã khuyến mãi (chỉ admin)',
         parameters: [pathIdParam('id', 'ID chương trình khuyến mãi')],
         responses: { 200: { description: 'Đã cập nhật khuyến mãi' }, 403: { description: 'Chỉ admin' } }
+      },
+      delete: {
+        tags: [T_ORDERS],
+        summary: 'Xóa mã khuyến mãi chưa từng sử dụng (used_count = 0, chỉ admin)',
+        parameters: [pathIdParam('id', 'ID chương trình khuyến mãi')],
+        responses: {
+          200: { description: 'Đã xóa khuyến mãi' },
+          403: { description: 'Chỉ admin' },
+          409: { description: 'Mã đã có lượt sử dụng, chỉ cho phép Tạm dừng' }
+        }
       }
     },
     '/api/admin/dlq/replay': {

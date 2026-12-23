@@ -3,12 +3,14 @@ import {
   CheckCircle2,
   Loader2,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
   RefreshCw,
   Sparkles,
   Tag,
   Ticket,
+  Trash2,
   X
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -66,8 +68,10 @@ export default function PromotionsPage() {
   const [togglingId, setTogglingId] = useState<number | null>(null)
   const [toast, setToast] = useState<{ type: 'success' | 'warning'; text: string } | null>(null)
 
-  const [createOpen, setCreateOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
+  // Modal tạo mới / chỉnh sửa chung
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingRow, setEditingRow] = useState<PromotionRow | null>(null)
+  const [saving, setSaving] = useState(false)
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -78,6 +82,10 @@ export default function PromotionsPage() {
   const [maxDiscount, setMaxDiscount] = useState('150000')
   const [usageLimit, setUsageLimit] = useState('100')
   const [endsAt, setEndsAt] = useState('')
+
+  // Modal xác nhận xóa cứng (chỉ áp dụng khi used_count === 0)
+  const [deleteTarget, setDeleteTarget] = useState<PromotionRow | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const fetchPromotions = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -140,7 +148,8 @@ export default function PromotionsPage() {
     }
   }
 
-  const resetForm = () => {
+  const openCreateModal = () => {
+    setEditingRow(null)
     setCode('')
     setName('')
     setDescription('')
@@ -151,44 +160,98 @@ export default function PromotionsPage() {
     setMaxDiscount('150000')
     setUsageLimit('100')
     setEndsAt('')
+    setFormOpen(true)
   }
 
-  const handleCreate = async () => {
-    if (creating) return
-    setCreating(true)
+  const openEditModal = (row: PromotionRow) => {
+    setEditingRow(row)
+    setCode(row.code)
+    setName(row.name)
+    setDescription(row.description || '')
+    setPromoType(row.promo_type)
+    setDiscountValue(String(Number(row.discount_value || 0)))
+    setMinOrderAmount(String(Number(row.min_order_amount || 0)))
+    setMinTotalQty(String(row.min_total_qty || 1))
+    setMaxDiscount(row.max_discount !== null && row.max_discount !== undefined ? String(Number(row.max_discount)) : '')
+    setUsageLimit(row.usage_limit !== null && row.usage_limit !== undefined ? String(row.usage_limit) : '')
+    setEndsAt(row.ends_at ? new Date(row.ends_at).toISOString().slice(0, 10) : '')
+    setFormOpen(true)
+  }
+
+  const handleSubmitForm = async () => {
+    if (saving) return
+    setSaving(true)
     setToast(null)
     try {
-      const res = await fetch('/api/promotions', {
-        method: 'POST',
+      const payload = {
+        name: name.trim(),
+        description: description.trim(),
+        discount_value: Number(discountValue),
+        min_order_amount: Number(minOrderAmount || 0),
+        min_total_qty: Math.max(1, parseInt(minTotalQty || '1', 10) || 1),
+        max_discount: maxDiscount.trim() ? Number(maxDiscount) : null,
+        usage_limit: promoType === 'bulk_tier' ? null : (usageLimit.trim() ? parseInt(usageLimit, 10) : null),
+        ends_at: endsAt ? new Date(endsAt).toISOString() : null
+      }
+
+      const isEdit = Boolean(editingRow)
+      const url = isEdit ? `/api/promotions/${editingRow!.id}` : '/api/promotions'
+      const method = isEdit ? 'PATCH' : 'POST'
+      const body = isEdit
+        ? payload
+        : {
+            ...payload,
+            code: code.trim().toUpperCase(),
+            promo_type: promoType,
+            is_auto: promoType === 'bulk_tier',
+            is_active: true
+          }
+
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: code.trim().toUpperCase(),
-          name: name.trim(),
-          description: description.trim(),
-          promo_type: promoType,
-          discount_value: Number(discountValue),
-          min_order_amount: Number(minOrderAmount || 0),
-          min_total_qty: Math.max(1, parseInt(minTotalQty || '1', 10) || 1),
-          max_discount: maxDiscount.trim() ? Number(maxDiscount) : null,
-          usage_limit: promoType === 'bulk_tier' ? null : (usageLimit.trim() ? parseInt(usageLimit, 10) : null),
-          is_auto: promoType === 'bulk_tier',
-          is_active: true,
-          ends_at: endsAt ? new Date(endsAt).toISOString() : null
-        })
+        body: JSON.stringify(body)
       })
       const json = await res.json().catch(() => ({}))
       if (res.ok && json?.success) {
-        setToast({ type: 'success', text: `Đã tạo chương trình khuyến mãi ${json.data?.code}.` })
-        setCreateOpen(false)
-        resetForm()
+        setToast({
+          type: 'success',
+          text: isEdit
+            ? `Đã cập nhật chương trình khuyến mãi ${editingRow!.code}.`
+            : `Đã tạo chương trình khuyến mãi ${json.data?.code}.`
+        })
+        setFormOpen(false)
+        setEditingRow(null)
         await fetchPromotions(true)
       } else {
-        setToast({ type: 'warning', text: json?.error || 'Không thể tạo khuyến mãi mới.' })
+        setToast({ type: 'warning', text: json?.error || 'Không thể lưu khuyến mãi.' })
       }
     } catch {
-      setToast({ type: 'warning', text: 'Lỗi kết nối máy chủ khi tạo khuyến mãi.' })
+      setToast({ type: 'warning', text: 'Lỗi kết nối máy chủ khi lưu khuyến mãi.' })
     } finally {
-      setCreating(false)
+      setSaving(false)
+    }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    setToast(null)
+    try {
+      const res = await fetch(`/api/promotions/${deleteTarget.id}`, { method: 'DELETE' })
+      const json = await res.json().catch(() => ({}))
+      if (res.ok && json?.success) {
+        setToast({ type: 'success', text: `Đã xóa mã khuyến mãi ${deleteTarget.code}.` })
+        setDeleteTarget(null)
+        await fetchPromotions(true)
+      } else {
+        setToast({ type: 'warning', text: json?.error || 'Không thể xóa mã khuyến mãi.' })
+        setDeleteTarget(null)
+      }
+    } catch {
+      setToast({ type: 'warning', text: 'Lỗi kết nối máy chủ khi xóa khuyến mãi.' })
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -213,7 +276,7 @@ export default function PromotionsPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#38C6DF]' : ''}`} strokeWidth={1.75} />
             <span>Làm mới</span>
           </Button>
-          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+          <Button type="button" size="sm" onClick={openCreateModal}>
             <Plus className="w-3.5 h-3.5" strokeWidth={2} />
             <span>Tạo khuyến mãi</span>
           </Button>
@@ -305,6 +368,7 @@ export default function PromotionsPage() {
                   const val = Number(r.discount_value || 0)
                   const minAmt = Number(r.min_order_amount || 0)
                   const maxDisc = r.max_discount ? Number(r.max_discount) : null
+                  const canHardDelete = Number(r.used_count || 0) === 0
                   return (
                     <TableRow key={r.id}>
                       <TableCell>
@@ -350,22 +414,50 @@ export default function PromotionsPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={r.is_active ? 'secondary' : 'default'}
-                          disabled={togglingId === r.id}
-                          onClick={() => void handleToggleActive(r)}
-                        >
-                          {togglingId === r.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : r.is_active ? (
-                            <PauseCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          ) : (
-                            <PlayCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          )}
-                          <span>{r.is_active ? 'Tạm dừng' : 'Kích hoạt'}</span>
-                        </Button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => openEditModal(r)}
+                            title="Chỉnh sửa thông tin khuyến mãi"
+                          >
+                            <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Sửa</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={r.is_active ? 'secondary' : 'default'}
+                            disabled={togglingId === r.id}
+                            onClick={() => void handleToggleActive(r)}
+                          >
+                            {togglingId === r.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : r.is_active ? (
+                              <PauseCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            ) : (
+                              <PlayCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            )}
+                            <span>{r.is_active ? 'Tạm dừng' : 'Kích hoạt'}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={!canHardDelete}
+                            onClick={() => setDeleteTarget(r)}
+                            className="text-zinc-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-35"
+                            title={
+                              canHardDelete
+                                ? 'Xóa mã khuyến mãi này (chưa có lượt sử dụng)'
+                                : `Đã có ${r.used_count} lượt dùng - chỉ được Tạm dừng để bảo toàn lịch sử đối soát`
+                            }
+                            aria-label={`Xóa mã ${r.code}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
@@ -376,12 +468,17 @@ export default function PromotionsPage() {
         </div>
       </Card>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      {/* DIALOG TẠO MỚI / CHỈNH SỬA KHUYẾN MÃI */}
+      <Dialog open={formOpen} onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingRow(null) }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Tạo chương trình khuyến mãi mới</DialogTitle>
+            <DialogTitle>
+              {editingRow ? `Chỉnh sửa khuyến mãi · ${editingRow.code}` : 'Tạo chương trình khuyến mãi mới'}
+            </DialogTitle>
             <DialogDescription>
-              Mã khuyến mãi có hiệu lực ngay trên Web Storefront và khung chốt đơn của nhân viên.
+              {editingRow
+                ? 'Thay đổi có hiệu lực ngay cho các đơn mới (các đơn đã chốt trước đó giữ nguyên số tiền đã áp dụng).'
+                : 'Mã khuyến mãi có hiệu lực ngay trên Web Storefront và khung chốt đơn của nhân viên.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -391,14 +488,19 @@ export default function PromotionsPage() {
                 <label className="text-[11px] text-zinc-300 block">Mã khuyến mãi *</label>
                 <Input
                   value={code}
+                  disabled={Boolean(editingRow)}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder="VD: NOEL2026"
-                  className="bg-[#090A0C] font-mono uppercase"
+                  placeholder="VD: XMAS15"
+                  className="bg-[#090A0C] font-mono uppercase disabled:opacity-60"
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-300 block">Loại khuyến mãi *</label>
-                <Select value={promoType} onValueChange={(v) => setPromoType(v as 'percent' | 'fixed' | 'bulk_tier')}>
+                <Select
+                  value={promoType}
+                  disabled={Boolean(editingRow)}
+                  onValueChange={(v) => setPromoType(v as 'percent' | 'fixed' | 'bulk_tier')}
+                >
                   <SelectTrigger className="bg-[#090A0C]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="percent">Voucher giảm %</SelectItem>
@@ -499,14 +601,39 @@ export default function PromotionsPage() {
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={creating}>
+            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>
               Hủy
             </Button>
-            <Button type="button" onClick={() => void handleCreate()} disabled={creating || !code.trim() || !name.trim()}>
-              {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-              <span>Tạo khuyến mãi</span>
+            <Button type="button" onClick={() => void handleSubmitForm()} disabled={saving || !code.trim() || !name.trim()}>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : editingRow ? <Pencil className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{editingRow ? 'Lưu thay đổi' : 'Tạo khuyến mãi'}</span>
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG XÁC NHẬN XÓA MÃ KHUYẾN MÃI */}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+        <DialogContent className="max-w-sm">
+          {deleteTarget && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Xác nhận xóa khuyến mãi</DialogTitle>
+                <DialogDescription>
+                  Mã <span className="font-mono text-[#38C6DF] font-semibold">{deleteTarget.code}</span> chưa phát sinh lượt sử dụng nên có thể xóa hẳn khỏi hệ thống.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+                  Quay lại
+                </Button>
+                <Button type="button" variant="destructive" onClick={() => void handleConfirmDelete()} disabled={deleting}>
+                  {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <span>Xóa mã này</span>
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

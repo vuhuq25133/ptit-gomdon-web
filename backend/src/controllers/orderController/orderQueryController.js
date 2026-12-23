@@ -95,7 +95,7 @@ const getAllOrders = async (req, res) => {
         wf.status AS warehouse_status, wf.warehouse_code, wf.package_weight_gram, wf.packed_at, wf.handed_over_at,
         (
           SELECT COUNT(*)::int FROM orders o2
-          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('cancelled', 'returned')
+          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('draft', 'cancelled', 'returned')
         ) AS customer_order_count,
         COALESCE(
           json_agg(json_build_object('id', oi.id, 'sku', oi.sku, 'name', oi.product_name, 'quantity', oi.quantity, 'unit_price', oi.price))
@@ -159,7 +159,7 @@ const getOrderDetail = async (req, res) => {
         wf.note AS warehouse_note, wf.packed_at, wf.handed_over_at,
         (
           SELECT COUNT(*)::int FROM orders o2
-          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('cancelled', 'returned')
+          WHERE o2.customer_id = o.customer_id AND o2.status NOT IN ('draft', 'cancelled', 'returned')
         ) AS customer_order_count,
         COALESCE(
           json_agg(json_build_object('id', oi.id, 'sku', oi.sku, 'name', oi.product_name, 'quantity', oi.quantity, 'unit_price', oi.price))

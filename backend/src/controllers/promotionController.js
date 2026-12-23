@@ -129,17 +129,51 @@ const updatePromotion = async (req, res) => {
   params.push(id);
 
   try {
+    const existingRes = await pool.query('SELECT id, promo_type FROM promotions WHERE id = $1 LIMIT 1;', [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy chương trình khuyến mãi.' });
+    }
+    const existingType = String(existingRes.rows[0].promo_type || '').toLowerCase();
+    if (b.discount_value !== undefined) {
+      const v = Number(b.discount_value);
+      if ((existingType === 'percent' || existingType === 'bulk_tier') && v > 50) {
+        return res.status(400).json({ success: false, error: 'Mức giảm phần trăm tối đa là 50%.' });
+      }
+    }
     const { rows } = await pool.query(
       `UPDATE promotions SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *;`,
       params
     );
-    if (rows.length === 0) {
-      return res.status(404).json({ success: false, error: 'Không tìm thấy chương trình khuyến mãi.' });
-    }
     return res.json({ success: true, data: rows[0] });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
 };
 
-module.exports = { listPromotions, createPromotion, updatePromotion };
+// DELETE /api/promotions/:id - Xóa cứng mã chưa từng sử dụng (used_count = 0), chặn 409 nếu đã có đơn áp dụng
+const deletePromotion = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ success: false, error: 'ID khuyến mãi không hợp lệ.' });
+  }
+  try {
+    const curRes = await pool.query('SELECT id, code, used_count FROM promotions WHERE id = $1 LIMIT 1;', [id]);
+    if (curRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Không tìm thấy chương trình khuyến mãi.' });
+    }
+    const row = curRes.rows[0];
+    const used = Number(row.used_count || 0);
+    if (used > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `Mã '${row.code}' đã phát sinh ${used} lượt sử dụng, không thể xóa cứng. Vui lòng chọn Tạm dừng để bảo toàn lịch sử đối soát.`
+      });
+    }
+    await pool.query('DELETE FROM promotions WHERE id = $1;', [id]);
+    return res.json({ success: true, deleted_id: id, code: row.code });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+module.exports = { listPromotions, createPromotion, updatePromotion, deletePromotion };

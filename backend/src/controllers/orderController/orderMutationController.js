@@ -20,7 +20,7 @@ function extractManualVoucherCode(storedCode) {
   const parts = String(storedCode)
     .split('+')
     .map((p) => p.trim().toUpperCase())
-    .filter((p) => p && !p.startsWith('AUTO_'));
+    .filter((p) => p && !/^BULK\d*$/i.test(p));
   return parts[0] || '';
 }
 
