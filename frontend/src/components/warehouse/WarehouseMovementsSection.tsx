@@ -45,9 +45,9 @@ export default function WarehouseMovementsSection({
             <SelectTrigger className="bg-background"><SelectValue placeholder="Loại biến động" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Tất cả biến động</SelectItem>
-              <SelectItem value="import">Nhập kho (import)</SelectItem>
-              <SelectItem value="adjust">Điều chỉnh (adjust)</SelectItem>
-              <SelectItem value="sale">Xuất bán / Giữ tồn (sale)</SelectItem>
+              <SelectItem value="import">Nhập kho</SelectItem>
+              <SelectItem value="adjust">Điều chỉnh kiểm kê</SelectItem>
+              <SelectItem value="sale">Xuất bán / Giữ tồn</SelectItem>
               <SelectItem value="cancel_restore">Hoàn hủy đơn</SelectItem>
               <SelectItem value="return_restore">Hoàn trả hàng</SelectItem>
             </SelectContent>

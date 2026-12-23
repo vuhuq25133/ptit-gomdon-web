@@ -123,8 +123,8 @@ export default function WarehouseDialogs({
                     <Select value={stockMoveType} onValueChange={(v) => onChangeStockMoveType(v as 'import' | 'adjust')}>
                       <SelectTrigger className="bg-[#090A0C]"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="import">Nhập bổ sung (import)</SelectItem>
-                        <SelectItem value="adjust">Điều chỉnh kiểm kê (adjust)</SelectItem>
+                        <SelectItem value="import">Nhập bổ sung</SelectItem>
+                        <SelectItem value="adjust">Điều chỉnh kiểm kê</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

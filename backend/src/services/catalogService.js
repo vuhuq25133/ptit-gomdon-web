@@ -13,13 +13,6 @@ const DEFAULT_WAREHOUSE_INFO = {
     .filter(Boolean)
 };
 
-let testCatalogOverride = null;
-
-// Cho phép test unit nạp danh mục giả lập (không phụ thuộc PostgreSQL hay cổng 8000)
-const setCatalogCacheForTest = (mapOrNull) => {
-  testCatalogOverride = mapOrNull || null;
-};
-
 // Đọc trực tiếp danh sách 290 SKU + tồn kho live (inventory_items trừ đơn đang giữ/bán) dùng chung cho Kho & Catalog
 const loadLiveInventoryList = async (dbClient = null) => {
   const executor = dbClient || pool;
@@ -85,10 +78,6 @@ const loadLiveInventoryList = async (dbClient = null) => {
 
 // Đọc trực tiếp 290 SKU (giá & tổng nhập) từ bảng inventory_items PostgreSQL
 const getCanonicalCatalogMap = async (dbClient = null) => {
-  if (testCatalogOverride) {
-    return testCatalogOverride;
-  }
-
   const executor = dbClient || pool;
   try {
     const { rows } = await executor.query(`
@@ -155,22 +144,20 @@ const checkAndLockStockInTx = async (client, items, excludeOrderId = null) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1));', [sku]);
   }
 
-  // Đọc trực tiếp base_stock trong cùng transaction (trừ khi đang dùng mock testCatalogOverride)
+  // Đọc trực tiếp base_stock trong cùng transaction
   const dbStockMap = {};
-  if (!testCatalogOverride) {
-    try {
-      const invRes = await client.query(
-        'SELECT sku, base_stock, product_name FROM inventory_items WHERE sku = ANY($1::text[]);',
-        [sortedSkus]
-      );
-      for (const r of invRes.rows || []) {
-        if (r && r.sku && r.base_stock !== undefined && r.base_stock !== null) {
-          dbStockMap[String(r.sku).toUpperCase()] = Number(r.base_stock);
-        }
+  try {
+    const invRes = await client.query(
+      'SELECT sku, base_stock, product_name FROM inventory_items WHERE sku = ANY($1::text[]);',
+      [sortedSkus]
+    );
+    for (const r of invRes.rows || []) {
+      if (r && r.sku && r.base_stock !== undefined && r.base_stock !== null) {
+        dbStockMap[String(r.sku).toUpperCase()] = Number(r.base_stock);
       }
-    } catch {
-      // Fallback sang catalogMap nếu môi trường test không có bảng inventory_items
     }
+  } catch {
+    // Fallback sang catalogMap nếu môi trường test không có bảng inventory_items
   }
 
   const { rows } = await client.query(
@@ -279,6 +266,5 @@ module.exports = {
   resolveCanonicalItems,
   checkAndLockStockInTx,
   ensureFulfillmentInTx,
-  recordStockMovementsInTx,
-  setCatalogCacheForTest
+  recordStockMovementsInTx
 };

@@ -291,7 +291,7 @@ export default function AnalyticsPage() {
             <CardTitle className="inline-flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />CHI TIẾT DOANH THU 5 KÊNH
             </CardTitle>
-            <span className="font-mono text-[10px] text-zinc-500">Tầng Gold · v_periodic_revenue</span>
+            <span className="font-mono text-[10px] text-zinc-500">Nhấn vào kênh để lọc chi tiết</span>
           </CardHeader>
           <CardContent className="p-0">
             {(periodic?.by_channel || []).length === 0 ? (

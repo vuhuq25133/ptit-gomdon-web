@@ -135,7 +135,7 @@ export default function AnalyticsKpiCards({
             Chuyển đổi FB/Zalo: {gold?.chat_stats.converted_conversations ?? 0}/{gold?.chat_stats.total_conversations ?? 0} hội thoại
           </p>
           <p className="font-mono text-[10px] text-zinc-500">
-            Toàn hệ thống: {gold?.unique_customers ?? 0} khách (v_chat_conversion_rate)
+            Toàn hệ thống: {gold?.unique_customers ?? 0} khách hàng
           </p>
         </CardContent>
       </Card>
@@ -166,7 +166,7 @@ export default function AnalyticsKpiCards({
             Đồng bộ VietShip: {gold?.vietship_sync.success_count ?? 0}/{gold?.vietship_sync.total_attempts ?? 0} lượt
           </p>
           <p className="font-mono text-[10px] text-zinc-500">
-            Tiết kiệm kiện nhờ gom đợt (v_sync_audit_summary)
+            Số kiện tiết kiệm nhờ gộp vận đơn
           </p>
         </CardContent>
       </Card>
