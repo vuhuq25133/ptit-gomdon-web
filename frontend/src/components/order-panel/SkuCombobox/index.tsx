@@ -55,7 +55,7 @@ export default function SkuCombobox({ value, currentName, options, onChange, onO
     const rowTop = rowRect ? rowRect.top / zoom : boxBottom + 8
 
     const popupWidth = 264
-    const popupHeight = 232
+    const popupHeight = 400
     const margin = 12
     const topMin = 56
     const topMax = Math.max(topMin, vh - popupHeight - margin)

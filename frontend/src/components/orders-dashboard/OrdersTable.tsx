@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import TablePagination from '@/components/ui/TablePagination'
 import type { UnifiedOrder } from './orderDashboardShared'
-import OrdersPagination from './OrdersPagination'
 import OrdersTableRow from './OrdersTableRow'
 
 export type OrderSortField = 'created_at' | 'order_code' | 'source_channel' | 'shipping_name' | 'total_amount' | 'status'
@@ -38,7 +38,7 @@ type OrdersTableProps = {
   onExpressPush: (orderId: number) => void
 }
 
-const PAGE_SIZE_OPTIONS = [5, 10, 15, 20, 50]
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
 export default function OrdersTable({
   orders,
@@ -104,7 +104,7 @@ export default function OrdersTable({
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-zinc-400 whitespace-nowrap">Số dòng/trang:</span>
-            <div className="w-[74px]">
+            <div className="w-[92px]">
               <Select value={String(limit)} onValueChange={(v) => onLimitChange(Number(v))}>
                 <SelectTrigger className="h-7 bg-background px-2 text-[11px] font-mono">
                   <SelectValue />
@@ -162,12 +162,13 @@ export default function OrdersTable({
         )}
       </div>
 
-      <OrdersPagination
+      <TablePagination
         page={page}
         limit={limit}
         total={total}
         totalPages={totalPages}
         currentCount={orders.length}
+        itemLabel="đơn hàng"
         onPageChange={onPageChange}
       />
     </Card>

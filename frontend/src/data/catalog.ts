@@ -90,13 +90,14 @@ function defaultInitialStock(sku: string, size: string): number {
   return val >= 2 ? val : 3
 }
 
-// Đủ 290 mã SKU (58 mẫu x 5 size S..XXL) đồng bộ 1-1 với
+// Đủ 290 mã SKU (58 mẫu x 5 size S..XXL) đồng bộ 1-1 với bảng inventory_items PostgreSQL
 export const FULL_CATALOG_SKUS: CatalogSkuOption[] = BASE_PRODUCTS.flatMap((base) =>
   SIZES.map((size) => {
     const sku = `${base.code}-${size}`
     const initial = defaultInitialStock(sku, size)
     return {
       sku,
+      base_code: base.code,
       name: `${base.name} - Size ${size}`,
       base_name: base.name,
       category: base.category,
@@ -107,6 +108,7 @@ export const FULL_CATALOG_SKUS: CatalogSkuOption[] = BASE_PRODUCTS.flatMap((base
       sold_qty: 0,
       reserved_qty: 0,
       available_stock: initial,
+      image_url: `/static/assets/products/${base.code}.jpg`,
       keywords: base.keywords,
     }
   })
@@ -124,6 +126,7 @@ export function mergeLiveCatalog(liveItems: CatalogSkuOption[]): CatalogSkuOptio
     bySku.set(live.sku, {
       ...existing,
       ...live,
+      image_url: live.image_url || existing?.image_url,
       keywords: existing?.keywords || live.keywords,
     })
   }

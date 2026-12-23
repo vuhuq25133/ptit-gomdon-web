@@ -93,7 +93,7 @@ export default function OrdersTableRow({
       <TableCell className="whitespace-nowrap">
         <div className="flex flex-col items-start gap-1">
           {renderStatusBadge(ord.status)}
-          {renderWarehouseStatusBadge(ord.warehouse_status)}
+          {ord.status !== 'cancelled' && renderWarehouseStatusBadge(ord.warehouse_status)}
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>

@@ -1,7 +1,7 @@
 const pool = require('../../config/db');
 const { getMiddlewareBaseUrl, buildMiddlewareHeaders } = require('../../services/middlewareClient');
 
-// POST /api/orders/:orderId/express-push (alias /:orderId/push-vietship) — Đẩy Hỏa tốc ngoài khung giờ Cut-off
+// POST /api/orders/:orderId/express-push (alias /:orderId/push-vietship) - Đẩy Hỏa tốc ngoài khung giờ Cut-off
 const expressPushOrder = async (req, res) => {
   const { orderId } = req.params;
   try {
@@ -54,7 +54,7 @@ const expressPushOrder = async (req, res) => {
   }
 };
 
-// GET /api/orders/batch/summary — Tóm tắt các đơn MXH chờ gom đợt & dự kiến gộp kiện
+// GET /api/orders/batch/summary - Tóm tắt các đơn MXH chờ gom đợt & dự kiến gộp kiện
 const getPendingBatchSummary = async (_req, res) => {
   try {
     const resp = await fetch(`${getMiddlewareBaseUrl()}/internal/batches/pending-summary`, {
@@ -67,7 +67,7 @@ const getPendingBatchSummary = async (_req, res) => {
   }
 };
 
-// POST /api/orders/batch/dispatch — Kích hoạt Gom & Đẩy đợt vận chuyển ngay
+// POST /api/orders/batch/dispatch - Kích hoạt Gom & Đẩy đợt vận chuyển ngay
 const dispatchPendingBatch = async (req, res) => {
   try {
     const resp = await fetch(`${getMiddlewareBaseUrl()}/internal/batches/dispatch`, {

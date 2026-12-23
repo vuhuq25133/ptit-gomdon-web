@@ -1,5 +1,5 @@
 const pool = require('../../config/db');
-const { STOCK_EXCLUDED_STATUSES_SQL } = require('../../constants/orderStatus');
+const { loadLiveInventoryList } = require('../../services/catalogService');
 
 const GOLD_VIEWS_SQL = `
   CREATE OR REPLACE VIEW v_orders_by_channel AS
@@ -77,13 +77,55 @@ function sanitizeDateParam(raw, fallbackDate) {
   return fallbackDate;
 }
 
+const MAX_WEEKLY_SPAN_DAYS = 83; //12 tuần gần nhất
+
 function getDefaultDateRange(period) {
   const now = new Date();
   const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
   const toStr = vnNow.toISOString().slice(0, 10);
-  const daysBack = period === 'quarter' ? 365 : period === 'month' ? 180 : period === 'week' ? 90 : 30;
+  const daysBack = period === 'quarter' ? 365 : period === 'month' ? 180 : period === 'week' ? MAX_WEEKLY_SPAN_DAYS : 30;
   const fromDt = new Date(vnNow.getTime() - daysBack * 24 * 60 * 60 * 1000);
   return { from: fromDt.toISOString().slice(0, 10), to: toStr };
+}
+
+//  12 tuần gần nhất
+function clampWeeklyRange(period, fromDate, toDate) {
+  if (period !== 'week') return { fromDate, toDate, clamped: false };
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMs = Date.parse(`${toDate}T00:00:00Z`);
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (Math.round((toMs - fromMs) / dayMs) <= MAX_WEEKLY_SPAN_DAYS) {
+    return { fromDate, toDate, clamped: false };
+  }
+  const minFrom = new Date(toMs - MAX_WEEKLY_SPAN_DAYS * dayMs).toISOString().slice(0, 10);
+  return { fromDate: minFrom, toDate, clamped: true };
+}
+
+const ALLOWED_ANALYTICS_CHANNELS = new Set(['landing_page', 'facebook', 'zalo', 'shopee', 'tiktok']);
+
+function sanitizeChannelParam(raw) {
+  const s = String(raw || 'all').trim().toLowerCase();
+  return ALLOWED_ANALYTICS_CHANNELS.has(s) ? s : 'all';
+}
+
+function computePreviousRange(fromDate, toDate) {
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMs = Date.parse(`${toDate}T00:00:00Z`);
+  const dayMs = 24 * 60 * 60 * 1000;
+  const spanDays = Math.max(1, Math.round((toMs - fromMs) / dayMs) + 1);
+  const prevTo = new Date(fromMs - dayMs);
+  const prevFrom = new Date(fromMs - spanDays * dayMs);
+  return {
+    prevFrom: prevFrom.toISOString().slice(0, 10),
+    prevTo: prevTo.toISOString().slice(0, 10)
+  };
+}
+
+function calcDeltaPct(current, previous) {
+  const prev = Number(previous || 0);
+  if (prev <= 0) return null;
+  const curr = Number(current || 0);
+  return Number((((curr - prev) * 100) / prev).toFixed(1));
 }
 
 function csvCell(val) {
@@ -95,71 +137,11 @@ function csvCell(val) {
 // GET /api/orders/catalog - Đọc trực tiếp 290 SKU + giá + tồn kho live từ bảng inventory_items PostgreSQL
 const getCatalog = async (_req, res) => {
   try {
-    const [invRes, usageRes] = await Promise.all([
-      pool.query(`
-        SELECT sku, base_code, product_name, category, size,
-               unit_price, base_stock, low_stock_threshold, image_url, description
-        FROM inventory_items
-        ORDER BY category ASC, sku ASC;
-      `),
-      pool.query(`
-        SELECT
-          oi.sku,
-          COALESCE(SUM(CASE WHEN o.status NOT IN (${STOCK_EXCLUDED_STATUSES_SQL}) THEN oi.quantity ELSE 0 END), 0)::int AS sold_qty,
-          COALESCE(SUM(CASE WHEN o.status = 'draft' THEN oi.quantity ELSE 0 END), 0)::int AS reserved_qty
-        FROM order_items oi
-        JOIN orders o ON o.id = oi.order_id
-        WHERE o.status NOT IN ('cancelled', 'returned')
-        GROUP BY oi.sku;
-      `)
-    ]);
-
-    const usageMap = {};
-    for (const r of usageRes.rows || []) {
-      usageMap[String(r.sku).toUpperCase()] = {
-        sold_qty: Number(r.sold_qty || 0),
-        reserved_qty: Number(r.reserved_qty || 0)
-      };
-    }
-
-    if (invRes.rows && invRes.rows.length > 0) {
-      const enriched = invRes.rows.map((item) => {
-        const sku = String(item.sku).toUpperCase();
-        const initialStock = Number(item.base_stock ?? 20);
-        const usage = usageMap[sku] || { sold_qty: 0, reserved_qty: 0 };
-        return {
-          sku,
-          base_code: item.base_code || '',
-          name: item.product_name || sku,
-          base_name: (item.product_name || sku).replace(/\s*-\s*Size\s+\w+$/i, ''),
-          category: item.category || '',
-          size: item.size || '',
-          price: Number(item.unit_price || 0),
-          stock: initialStock,
-          initial_stock: initialStock,
-          low_stock_threshold: Number(item.low_stock_threshold ?? 5),
-          sold_qty: usage.sold_qty,
-          reserved_qty: usage.reserved_qty,
-          available_stock: Math.max(0, initialStock - usage.sold_qty),
-          image_url: item.image_url || '',
-          description: item.description || ''
-        };
-      });
-      return res.json({ success: true, source: 'postgresql', count: enriched.length, data: enriched });
-    }
-  } catch (dbErr) {
-    console.warn('[orderAnalytics] Đọc inventory_items thất bại, fallback Middleware:', dbErr.message);
-  }
-
-  // Fallback HTTP Middleware nếu bảng inventory_items chưa được khởi tạo
-  try {
-    const mwUrl = process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
-    const json = await (await fetch(`${mwUrl}/inbound/landing-page/catalog`)).json();
-    const rawSkus = Array.isArray(json?.skus) ? json.skus : [];
-    return res.json({ success: true, source: 'middleware', count: rawSkus.length, data: rawSkus });
+    const items = await loadLiveInventoryList();
+    return res.json({ success: true, source: 'postgresql', count: items.length, data: items });
   } catch (err) {
-    console.warn('[orderAnalytics] Không thể tải catalog:', err.message);
-    return res.json({ success: true, count: 0, data: [] });
+    console.warn('[orderAnalytics] Không thể tải catalog từ PostgreSQL:', err.message);
+    return res.status(500).json({ success: false, error: 'Không thể tải danh mục sản phẩm.' });
   }
 };
 
@@ -266,11 +248,18 @@ const getGoldSummary = async (_req, res) => {
   }
 };
 
-async function fetchPeriodicDataset(period, fromDate, toDate) {
-  const bucketExpr = PERIOD_BUCKET_COLUMN[period] || PERIOD_BUCKET_COLUMN.day;
+async function fetchPeriodicDataset(period, fromDate, toDate, channel = 'all') {
+  const bucketExpr = PERIOD_BUCKET_COLUMN[period] || PERIOD_BUCKET_COLUMN.week;
+  const hasChannel = channel !== 'all';
+  const baseParams = hasChannel ? [fromDate, toDate, channel] : [fromDate, toDate];
+  const viewChannelFilter = hasChannel ? 'AND source_channel = $3' : '';
+  const ordersChannelFilter = hasChannel ? 'AND o.source_channel = $3' : '';
+  const ordersBareChannelFilter = hasChannel ? 'AND source_channel = $3' : '';
+  const { prevFrom, prevTo } = computePreviousRange(fromDate, toDate);
+  const prevParams = hasChannel ? [prevFrom, prevTo, channel] : [prevFrom, prevTo];
 
   const runQueries = async () => {
-    const [seriesRes, channelRes, topSkuRes, savingsRes] = await Promise.all([
+    const [seriesRes, channelRes, topSkuRes, savingsRes, prevRes] = await Promise.all([
       pool.query(
         `
         SELECT
@@ -281,11 +270,11 @@ async function fetchPeriodicDataset(period, fromDate, toDate) {
           COALESCE(SUM(net_revenue), 0)::NUMERIC(14, 2) AS net_revenue,
           COALESCE(SUM(total_discount), 0)::NUMERIC(14, 2) AS total_discount
         FROM v_periodic_revenue
-        WHERE report_date >= $1::DATE AND report_date <= $2::DATE
+        WHERE report_date >= $1::DATE AND report_date <= $2::DATE ${viewChannelFilter}
         GROUP BY ${bucketExpr}
         ORDER BY bucket ASC;
         `,
-        [fromDate, toDate]
+        baseParams
       ),
       pool.query(
         `
@@ -317,11 +306,12 @@ async function fetchPeriodicDataset(period, fromDate, toDate) {
         WHERE o.status NOT IN ('cancelled', 'returned', 'draft')
           AND (o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE >= $1::DATE
           AND (o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE <= $2::DATE
+          ${ordersChannelFilter}
         GROUP BY oi.sku
         ORDER BY qty_sold DESC, revenue DESC
         LIMIT 10;
         `,
-        [fromDate, toDate]
+        baseParams
       ),
       pool.query(
         `
@@ -330,14 +320,35 @@ async function fetchPeriodicDataset(period, fromDate, toDate) {
             0,
             COUNT(*) FILTER (WHERE tracking_code IS NOT NULL AND status NOT IN ('cancelled', 'returned'))
             - COUNT(DISTINCT tracking_code) FILTER (WHERE tracking_code IS NOT NULL AND status NOT IN ('cancelled', 'returned'))
-          )::INT AS consolidated_parcels_saved
+          )::INT AS consolidated_parcels_saved,
+          COUNT(DISTINCT customer_id) FILTER (WHERE status NOT IN ('cancelled', 'returned'))::INT AS unique_customers
         FROM orders
         WHERE (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE >= $1::DATE
-          AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE <= $2::DATE;
+          AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE <= $2::DATE
+          ${ordersBareChannelFilter};
         `,
-        [fromDate, toDate]
+        baseParams
+      ),
+      pool.query(
+        `
+        SELECT
+          COUNT(*) FILTER (WHERE status NOT IN ('cancelled', 'returned'))::INT AS valid_orders,
+          COALESCE(SUM(total_amount) FILTER (WHERE status NOT IN ('cancelled', 'returned')), 0)::NUMERIC(14, 2) AS net_revenue,
+          COUNT(DISTINCT customer_id) FILTER (WHERE status NOT IN ('cancelled', 'returned'))::INT AS unique_customers
+        FROM orders
+        WHERE (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE >= $1::DATE
+          AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE <= $2::DATE
+          ${ordersBareChannelFilter};
+        `,
+        prevParams
       )
     ]);
+
+    const prevRow = prevRes.rows?.[0] || {};
+    const prevValid = Number(prevRow.valid_orders || 0);
+    const prevRev = Number(prevRow.net_revenue || 0);
+    const prevCust = Number(prevRow.unique_customers || 0);
+
     return {
       series: seriesRes.rows.map((r) => ({
         bucket: String(r.bucket),
@@ -362,7 +373,16 @@ async function fetchPeriodicDataset(period, fromDate, toDate) {
         qty_sold: Number(r.qty_sold || 0),
         revenue: Number(r.revenue || 0)
       })),
-      consolidated_parcels_saved: Number(savingsRes.rows?.[0]?.consolidated_parcels_saved || 0)
+      consolidated_parcels_saved: Number(savingsRes.rows?.[0]?.consolidated_parcels_saved || 0),
+      unique_customers: Number(savingsRes.rows?.[0]?.unique_customers || 0),
+      previous_period: {
+        from: prevFrom,
+        to: prevTo,
+        valid_orders: prevValid,
+        net_revenue: prevRev,
+        avg_order_value: prevValid > 0 ? Math.round(prevRev / prevValid) : 0,
+        unique_customers: prevCust
+      }
     };
   };
 
@@ -377,18 +397,23 @@ async function fetchPeriodicDataset(period, fromDate, toDate) {
   }
 }
 
-// GET /api/orders/analytics/periodic?period=day|week|month|quarter&from=YYYY-MM-DD&to=YYYY-MM-DD
+// GET /api/orders/analytics/periodic?period=week|month|quarter&channel=all|...&from=YYYY-MM-DD&to=YYYY-MM-DD
 const getPeriodicAnalytics = async (req, res) => {
-  const rawPeriod = String(req.query.period || 'day').trim().toLowerCase();
-  const period = PERIOD_BUCKET_COLUMN[rawPeriod] ? rawPeriod : 'day';
+  const rawPeriod = String(req.query.period || 'week').trim().toLowerCase();
+  const period = PERIOD_BUCKET_COLUMN[rawPeriod] ? rawPeriod : 'week';
+  const channel = sanitizeChannelParam(req.query.channel);
   const defaults = getDefaultDateRange(period);
   let fromDate = sanitizeDateParam(req.query.from, defaults.from);
   let toDate = sanitizeDateParam(req.query.to, defaults.to);
   if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
+  const clampedInfo = clampWeeklyRange(period, fromDate, toDate);
+  fromDate = clampedInfo.fromDate;
+  toDate = clampedInfo.toDate;
 
   try {
-    const data = await fetchPeriodicDataset(period, fromDate, toDate);
-    const summary = data.series.reduce(
+    const data = await fetchPeriodicDataset(period, fromDate, toDate, channel);
+    const series = period === 'week' && data.series.length > 12 ? data.series.slice(-12) : data.series;
+    const summary = series.reduce(
       (acc, r) => ({
         total_orders: acc.total_orders + r.total_orders,
         valid_orders: acc.valid_orders + r.valid_orders,
@@ -400,14 +425,27 @@ const getPeriodicAnalytics = async (req, res) => {
     );
     summary.avg_order_value = summary.valid_orders > 0 ? Math.round(summary.net_revenue / summary.valid_orders) : 0;
     summary.consolidated_parcels_saved = data.consolidated_parcels_saved;
+    summary.unique_customers = data.unique_customers;
+
+    const prev = data.previous_period;
+    const delta_pct = {
+      net_revenue_pct: calcDeltaPct(summary.net_revenue, prev.net_revenue),
+      valid_orders_pct: calcDeltaPct(summary.valid_orders, prev.valid_orders),
+      avg_order_value_pct: calcDeltaPct(summary.avg_order_value, prev.avg_order_value),
+      unique_customers_pct: calcDeltaPct(summary.unique_customers, prev.unique_customers)
+    };
 
     return res.json({
       success: true,
       period,
+      channel,
       from: fromDate,
       to: toDate,
+      weekly_range_clamped: clampedInfo.clamped,
       summary,
-      series: data.series,
+      previous_period: prev,
+      delta_pct,
+      series,
       by_channel: data.by_channel,
       top_skus: data.top_skus
     });
@@ -416,20 +454,25 @@ const getPeriodicAnalytics = async (req, res) => {
   }
 };
 
-// GET /api/orders/analytics/export.csv?period=day|week|month|quarter&from=...&to=...
+// GET /api/orders/analytics/export.csv?period=week|month|quarter&channel=all|...&from=...&to=...
 const exportPeriodicCsv = async (req, res) => {
-  const rawPeriod = String(req.query.period || 'day').trim().toLowerCase();
-  const period = PERIOD_BUCKET_COLUMN[rawPeriod] ? rawPeriod : 'day';
+  const rawPeriod = String(req.query.period || 'week').trim().toLowerCase();
+  const period = PERIOD_BUCKET_COLUMN[rawPeriod] ? rawPeriod : 'week';
+  const channel = sanitizeChannelParam(req.query.channel);
   const defaults = getDefaultDateRange(period);
   let fromDate = sanitizeDateParam(req.query.from, defaults.from);
   let toDate = sanitizeDateParam(req.query.to, defaults.to);
   if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
+  const clampedInfo = clampWeeklyRange(period, fromDate, toDate);
+  fromDate = clampedInfo.fromDate;
+  toDate = clampedInfo.toDate;
 
   try {
-    const data = await fetchPeriodicDataset(period, fromDate, toDate);
+    const data = await fetchPeriodicDataset(period, fromDate, toDate, channel);
+    const series = period === 'week' && data.series.length > 12 ? data.series.slice(-12) : data.series;
     const lines = [];
     lines.push(['Ky bao cao', 'Tong don', 'Don hop le', 'Don huy/hoan', 'Doanh thu thuan (VND)', 'Tong giam gia (VND)'].map(csvCell).join(','));
-    for (const r of data.series) {
+    for (const r of series) {
       lines.push([r.bucket, r.total_orders, r.valid_orders, r.cancelled_orders, r.net_revenue, r.total_discount].map(csvCell).join(','));
     }
     lines.push('');
@@ -444,7 +487,8 @@ const exportPeriodicCsv = async (req, res) => {
     }
 
     const csvContent = `\uFEFF${lines.join('\r\n')}\r\n`;
-    const filename = `gomdon_thong_ke_${period}_${fromDate}_den_${toDate}.csv`;
+    const chSuffix = channel !== 'all' ? `_${channel}` : '';
+    const filename = `gomdon_thong_ke_${period}${chSuffix}_${fromDate}_den_${toDate}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csvContent);

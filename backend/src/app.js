@@ -66,23 +66,30 @@ app.get('/api-docs', (_req, res) => {
   res.redirect(`${middlewareBase}/docs`);
 });
 
-// Nhóm route xác thực (login/logout công khai; /me kiểm tra qua requireAuth)
+// Chuyển tiếp ảnh sản phẩm tĩnh (/static/*) sang Middleware (:8000) khi chạy single-port production
+app.use('/static', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const middlewareBase = (process.env.MIDDLEWARE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+  return res.redirect(`${middlewareBase}${req.originalUrl}`);
+});
+
+// Xác thực (login/logout công khai; /me kiểm tra qua requireAuth)
 app.use('/api/auth', authRoutes);
 
-// Nhóm route quản trị (bắt buộc admin)
+// Quản trị (bắt buộc admin)
 app.use('/api/admin', requireAuth, requireAdmin, adminRoutes);
 
-// Nhóm route Hộp thư Chat 2 chiều (staff & admin; chặn warehouse 403)
+// Hộp thư Chat 2 chiều (staff & admin; chặn warehouse 403)
 app.use('/api/conversations', requireAuth, requireRoles('admin', 'staff'), conversationRoutes);
 app.use('/api/conversations', requireAuth, requireRoles('admin', 'staff'), messageRoutes);
 
-// Nhóm route Đơn hàng & Thống kê (kiểm tra quyền chi tiết theo từng route trong orderRoutes)
+// Đơn hàng & Thống kê (kiểm tra quyền chi tiết theo từng route trong orderRoutes)
 app.use('/api/orders', requireAuth, orderRoutes);
 
-// Nhóm route Quản lý Kho & Đóng gói 5 kênh (warehouse & admin; chặn staff 403)
+// Quản lý Kho & Đóng gói 5 kênh (warehouse & admin; chặn staff 403)
 app.use('/api/warehouse', requireAuth, requireWarehouseOrAdmin, warehouseRoutes);
 
-// Nhóm route Khuyến mãi & Mã giảm giá (GET cho user đã login; POST/PATCH chỉ admin)
+// Khuyến mãi & Mã giảm giá (GET cho user đã login; POST/PATCH chỉ admin)
 app.use('/api/promotions', requireAuth, promotionRoutes);
 
 // Tách riêng JSON 404 cho /api/* trước khi fallback sang SPA index.html

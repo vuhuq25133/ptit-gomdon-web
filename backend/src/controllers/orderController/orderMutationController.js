@@ -1,5 +1,4 @@
 const pool = require('../../config/db');
-const { CANCELLABLE_STATUSES_SQL } = require('../../constants/orderStatus');
 const {
   resolveCanonicalItems,
   checkAndLockStockInTx,
@@ -368,25 +367,32 @@ const confirmOrder = async (req, res) => {
   return res.json({ success: true, queued_for_batch: true, vietship_synced: false, customer_notified: false, data: confirmedOrder });
 };
 
-// POST /api/orders/:orderId/cancel - Hủy đơn 'draft' hoặc 'processing' (tự nhả tồn kho & ghi sổ cái nếu đã giữ tồn)
+// POST /api/orders/:orderId/cancel - Xóa hẳn đơn 'draft' (không để rác Đơn gom) hoặc hủy 'processing' (nhả tồn kho & xóa phiếu kho)
 const cancelOrder = async (req, res) => {
   const { orderId } = req.params;
   const reason = (req.body?.reason ? String(req.body.reason).trim() : '') || 'Nhân viên hủy đơn theo yêu cầu khách';
   try {
-    let prevStatus = null;
-    try {
-      const prevRes = await pool.query('SELECT status FROM orders WHERE id = $1 LIMIT 1;', [orderId]);
-      prevStatus = prevRes.rows?.[0]?.status || null;
-    } catch {
-      prevStatus = null;
+    // 1. Nhánh đơn nháp (draft): xóa thẳng khỏi tầng Silver (order_items tự cascade, giữ nguyên raw_orders tầng Bronze)
+    const deletedDraftRes = await pool.query(`
+      DELETE FROM orders
+      WHERE id = $1 AND status = 'draft'
+      RETURNING id, order_code, source_channel, customer_id, status;
+    `, [orderId]);
+
+    if (deletedDraftRes.rows && deletedDraftRes.rows.length > 0) {
+      const deleted = deletedDraftRes.rows[0];
+      await clearDraftContextForOrder(pool, deleted.source_channel, deleted.customer_id, req.body?.sender_id || null);
+      console.log(`[CANCEL ORDER] Đã xóa đơn nháp ${deleted.order_code}`);
+      return res.json({ success: true, deleted_draft: true, data: { ...deleted, status: 'cancelled' } });
     }
 
+    // 2. Nhánh đơn đã chốt chờ gom đợt (processing): giữ vết kiểm toán 'cancelled', xóa phiếu kho & hoàn sổ cái tồn kho
     const { rows } = await pool.query(`
       UPDATE orders
       SET status = 'cancelled',
           note = CASE WHEN note IS NULL OR note = '' THEN $2 ELSE note || ' | ' || $2 END,
           updated_at = NOW()
-      WHERE id = $1 AND status IN (${CANCELLABLE_STATUSES_SQL})
+      WHERE id = $1 AND status = 'processing'
       RETURNING id, order_code, source_channel, customer_id, status, note, updated_at;
     `, [orderId, `Đã hủy: ${reason}`]);
 
@@ -397,28 +403,26 @@ const cancelOrder = async (req, res) => {
       });
     }
 
-    // Chỉ ghi sổ cái hoàn tồn khi đơn trước đó đã giữ kho (processing)
-    if (prevStatus === 'processing') {
-      try {
-        const itemsRes = await pool.query('SELECT sku, quantity FROM order_items WHERE order_id = $1;', [orderId]);
-        if (itemsRes.rows && itemsRes.rows.length > 0) {
-          await recordStockMovementsInTx(
-            pool,
-            itemsRes.rows,
-            'cancel_restore',
-            rows[0].order_code,
-            req.user?.username || 'staff',
-            `Hoàn tồn do hủy đơn ${rows[0].order_code}: ${reason}`
-          );
-        }
-      } catch {
-        // Không làm hỏng phản hồi hủy đơn nếu sổ cái tạm lỗi
+    try {
+      await pool.query('DELETE FROM warehouse_fulfillments WHERE order_id = $1;', [orderId]);
+      const itemsRes = await pool.query('SELECT sku, quantity FROM order_items WHERE order_id = $1;', [orderId]);
+      if (itemsRes.rows && itemsRes.rows.length > 0) {
+        await recordStockMovementsInTx(
+          pool,
+          itemsRes.rows,
+          'cancel_restore',
+          rows[0].order_code,
+          req.user?.username || 'staff',
+          `Hoàn tồn do hủy đơn ${rows[0].order_code}: ${reason}`
+        );
       }
+    } catch {
+      // Không làm hỏng phản hồi hủy đơn nếu dọn phiếu kho / sổ cái tạm lỗi
     }
 
     await clearDraftContextForOrder(pool, rows[0].source_channel, rows[0].customer_id, req.body?.sender_id || null);
-    console.log(`[CANCEL ORDER] Đã hủy đơn ${rows[0].order_code}`);
-    return res.json({ success: true, data: rows[0] });
+    console.log(`[CANCEL ORDER] Đã hủy đơn chờ gom ${rows[0].order_code}`);
+    return res.json({ success: true, deleted_draft: false, data: rows[0] });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }

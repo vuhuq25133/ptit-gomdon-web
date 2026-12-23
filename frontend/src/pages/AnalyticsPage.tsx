@@ -1,43 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  BarChart3,
-  Calendar,
-  Download,
-  Layers,
-  Package,
-  RefreshCw,
-  Tag,
-  TrendingUp
-} from 'lucide-react'
+import { Calendar, Download, Filter, Layers, Package, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import GoldKpiCards from '@/components/orders-dashboard/GoldKpiCards'
+import AnalyticsKpiCards, {
+  type AnalyticsDeltaPct,
+  type AnalyticsSummaryData
+} from '@/components/analytics/AnalyticsKpiCards'
+import ChannelDonutChart, { CHANNEL_COLORS, type PeriodicChannelRow } from '@/components/analytics/ChannelDonutChart'
+import RevenueTrendChart, { type PeriodGranularity, type PeriodicBucket } from '@/components/analytics/RevenueTrendChart'
 import { CHANNEL_META, type GoldSummary } from '@/components/orders-dashboard/orderDashboardShared'
 import { useAuth } from '@/providers/AuthProvider'
-
-type PeriodGranularity = 'day' | 'week' | 'month' | 'quarter'
-
-type PeriodicBucket = {
-  bucket: string
-  total_orders: number
-  valid_orders: number
-  cancelled_orders: number
-  net_revenue: number
-  total_discount: number
-}
-
-type PeriodicChannelRow = {
-  source_channel: string
-  total_orders: number
-  valid_orders: number
-  cancelled_orders: number
-  net_revenue: number
-  total_discount: number
-}
 
 type TopSkuRow = {
   sku: string
@@ -50,27 +32,61 @@ type TopSkuRow = {
 type PeriodicResponse = {
   success: boolean
   period: PeriodGranularity
+  channel: string
   from: string
   to: string
-  summary: {
-    total_orders: number
+  weekly_range_clamped?: boolean
+  summary: AnalyticsSummaryData
+  previous_period?: {
+    from: string
+    to: string
     valid_orders: number
-    cancelled_orders: number
     net_revenue: number
-    total_discount: number
     avg_order_value: number
-    consolidated_parcels_saved: number
+    unique_customers: number
   }
+  delta_pct?: AnalyticsDeltaPct
   series: PeriodicBucket[]
   by_channel: PeriodicChannelRow[]
   top_skus: TopSkuRow[]
 }
 
-const PERIOD_LABELS: Array<{ value: PeriodGranularity; label: string }> = [
-  { value: 'day', label: 'Ngày' },
-  { value: 'week', label: 'Tuần' },
-  { value: 'month', label: 'Tháng' },
-  { value: 'quarter', label: 'Quý' }
+const PERIOD_LABELS: Array<{ value: PeriodGranularity; label: string; defaultDays: number }> = [
+  { value: 'week', label: 'Theo Tuần', defaultDays: 83 },
+  { value: 'month', label: 'Theo Tháng', defaultDays: 180 },
+  { value: 'quarter', label: 'Theo Quý', defaultDays: 365 }
+]
+
+const PERIOD_SHORT_TITLES: Record<PeriodGranularity, string> = {
+  week: 'Theo Tuần',
+  month: 'Theo Tháng',
+  quarter: 'Theo Quý'
+}
+
+const PRESETS_BY_PERIOD: Record<PeriodGranularity, Array<{ label: string; days: number }>> = {
+  week: [
+    { label: '4 tuần', days: 27 },
+    { label: '8 tuần', days: 55 },
+    { label: '12 tuần', days: 83 }
+  ],
+  month: [
+    { label: '3 tháng', days: 90 },
+    { label: '6 tháng', days: 180 },
+    { label: '12 tháng', days: 365 }
+  ],
+  quarter: [
+    { label: '2 quý', days: 180 },
+    { label: '4 quý (1 năm)', days: 365 }
+  ]
+}
+
+const CHANNEL_OPTIONS = [
+  { value: 'all', label: 'Tất cả 5 kênh' },
+  { value: 'landing_page', label: 'Web Storefront' },
+  { value: 'facebook', label: 'Facebook' },
+  { value: 'zalo', label: 'Zalo' },
+  { value: 'shopee', label: 'Shopee' },
+  { value: 'tiktok', label: 'TikTok Shop' }
 ]
 
 function isoDateDaysAgo(daysBack: number): string {
@@ -80,27 +96,29 @@ function isoDateDaysAgo(daysBack: number): string {
   return dt.toISOString().slice(0, 10)
 }
 
-function formatCompactVnd(val: number): string {
-  if (val >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(1)}tỷ`
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}tr`
-  if (val >= 1_000) return `${Math.round(val / 1_000)}k`
-  return String(Math.round(val))
+function formatDateVn(iso: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [yyyy, mm, dd] = iso.split('-')
+    return `${dd}/${mm}/${yyyy}`
+  }
+  return iso
 }
 
 export default function AnalyticsPage() {
   const { refreshSession } = useAuth()
   const [gold, setGold] = useState<GoldSummary | null>(null)
-  const [period, setPeriod] = useState<PeriodGranularity>('day')
-  const [fromDate, setFromDate] = useState<string>(() => isoDateDaysAgo(30))
+  const [period, setPeriod] = useState<PeriodGranularity>('week')
+  const [channel, setChannel] = useState<string>('all')
+  const [fromDate, setFromDate] = useState<string>(() => isoDateDaysAgo(83))
   const [toDate, setToDate] = useState<string>(() => isoDateDaysAgo(0))
   const [periodic, setPeriodic] = useState<PeriodicResponse | null>(null)
   const [loading, setLoading] = useState(true)
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true)
     try {
       const qs = new URLSearchParams({ period, from: fromDate, to: toDate })
+      if (channel !== 'all') qs.set('channel', channel)
       const [goldRes, perRes] = await Promise.all([
         fetch('/api/orders/gold-summary'),
         fetch(`/api/orders/analytics/periodic?${qs.toString()}`)
@@ -120,65 +138,88 @@ export default function AnalyticsPage() {
     } finally {
       setLoading(false)
     }
-  }, [period, fromDate, toDate, refreshSession])
+  }, [period, channel, fromDate, toDate, refreshSession])
 
   useEffect(() => {
     void fetchAnalytics()
   }, [fetchAnalytics])
 
-  const applyPreset = (days: number, nextPeriod?: PeriodGranularity) => {
+  const handlePeriodChange = (next: PeriodGranularity) => {
+    const def = PERIOD_LABELS.find((p) => p.value === next)
+    setPeriod(next)
+    setFromDate(isoDateDaysAgo(def ? def.defaultDays : 83))
+    setToDate(isoDateDaysAgo(0))
+  }
+
+  const applyDateRangePreset = (days: number) => {
     setFromDate(isoDateDaysAgo(days))
     setToDate(isoDateDaysAgo(0))
-    if (nextPeriod) setPeriod(nextPeriod)
   }
 
   const handleExportCsv = () => {
     const qs = new URLSearchParams({ period, from: fromDate, to: toDate })
+    if (channel !== 'all') qs.set('channel', channel)
     window.open(`/api/orders/analytics/export.csv?${qs.toString()}`, '_blank', 'noopener,noreferrer')
   }
 
-  const series = periodic?.series || []
-  const maxRevenue = useMemo(
-    () => Math.max(100_000, ...series.map((s) => Number(s.net_revenue || 0))),
-    [series]
-  )
   const totalChannelRev = useMemo(
     () => (periodic?.by_channel || []).reduce((acc, c) => acc + Number(c.net_revenue || 0), 0),
     [periodic]
   )
 
-  const hoveredBucket = hoveredIdx !== null ? series[hoveredIdx] : null
+  const periodLabel = PERIOD_SHORT_TITLES[period] || 'Theo Tuần'
+  const channelLabel = CHANNEL_OPTIONS.find((c) => c.value === channel)?.label || 'Tất cả 5 kênh'
+  const effectiveFrom = periodic?.from || fromDate
+  const effectiveTo = periodic?.to || toDate
+  const fromDisplay = formatDateVn(effectiveFrom)
+  const toDisplay = formatDateVn(effectiveTo)
 
   return (
     <div className="flex flex-col h-full w-full bg-background text-foreground overflow-y-auto p-5 space-y-4">
-      {/* 4 Thẻ KPI tầng Gold thời gian thực (chuyển từ Tab Đơn gom sang) */}
-      <GoldKpiCards gold={gold} />
-
-      {/* Thanh điều khiển Thống kê định kỳ theo Ngày / Tuần / Tháng / Quý */}
+      {/* Thanh điều khiển lọc kỳ thống kê & kênh bán hàng */}
       <div className="bg-card border border-white/[0.08] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg bg-[#090A0C] border border-white/[0.08] p-0.5">
-            {PERIOD_LABELS.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => setPeriod(item.value)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                  period === item.value
-                    ? 'bg-[#0E8FA6] text-white'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="w-[200px]">
+            <Select value={period} onValueChange={(v) => handlePeriodChange(v as PeriodGranularity)}>
+              <SelectTrigger className="h-8 bg-[#090A0C] text-xs font-medium">
+                <SelectValue placeholder="Kỳ thống kê" />
+              </SelectTrigger>
+              <SelectContent>
+                {PERIOD_LABELS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="w-[162px]">
+            <Select value={channel} onValueChange={setChannel}>
+              <SelectTrigger className="h-8 bg-[#090A0C] text-xs font-medium">
+                <div className="flex items-center gap-1.5 truncate">
+                  <Filter className="w-3 h-3 text-[#38C6DF] shrink-0" strokeWidth={1.75} />
+                  <SelectValue placeholder="Kênh bán" />
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                {CHANNEL_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="inline-flex items-center gap-1">
-            <Button type="button" size="xs" variant="secondary" onClick={() => applyPreset(7, 'day')}>7 ngày</Button>
-            <Button type="button" size="xs" variant="secondary" onClick={() => applyPreset(30, 'day')}>30 ngày</Button>
-            <Button type="button" size="xs" variant="secondary" onClick={() => applyPreset(90, 'week')}>90 ngày</Button>
-            <Button type="button" size="xs" variant="secondary" onClick={() => applyPreset(365, 'quarter')}>1 năm</Button>
+            {PRESETS_BY_PERIOD[period].map((preset) => (
+              <Button
+                key={preset.label}
+                type="button"
+                size="xs"
+                variant="secondary"
+                onClick={() => applyDateRangePreset(preset.days)}
+              >
+                {preset.label}
+              </Button>
+            ))}
           </div>
         </div>
 
@@ -206,204 +247,49 @@ export default function AnalyticsPage() {
           </Button>
           <Button type="button" size="sm" onClick={handleExportCsv}>
             <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>Xuất CSV</span>
+            <span>Xuất CSV (Excel)</span>
           </Button>
         </div>
       </div>
 
-      {/* 4 Chỉ số tổng hợp trong kỳ đã chọn */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <Card>
-          <CardHeader className="pb-1.5 flex-row items-center justify-between space-y-0">
-            <CardTitle className="inline-flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-[#38C6DF]" strokeWidth={1.75} />DOANH THU TRONG KỲ
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="font-mono text-xl font-bold text-white tabular-nums">
-              {Number(periodic?.summary.net_revenue ?? 0).toLocaleString('vi-VN')} đ
-            </p>
-            <p className="font-mono text-[10px] text-zinc-500 mt-0.5">
-              {fromDate} đến {toDate}
-            </p>
-          </CardContent>
-        </Card>
+      {/* 4 Thẻ KPI hợp nhất (loại bỏ trùng lặp 8 thẻ, giữ đủ 3 Gold Views + so sánh kỳ trước) */}
+      <AnalyticsKpiCards
+        summary={periodic?.summary}
+        deltaPct={periodic?.delta_pct}
+        gold={gold}
+        fromDisplay={fromDisplay}
+        toDisplay={toDisplay}
+      />
 
-        <Card>
-          <CardHeader className="pb-1.5 flex-row items-center justify-between space-y-0">
-            <CardTitle className="inline-flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.75} />ĐƠN HỢP LỆ / HỦY
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="font-mono text-xl font-bold text-emerald-400 tabular-nums">
-              {periodic?.summary.valid_orders ?? 0}
-              <span className="text-xs font-normal text-zinc-400 ml-1.5">
-                / {periodic?.summary.cancelled_orders ?? 0} hủy
-              </span>
-            </p>
-            <p className="font-mono text-[10px] text-zinc-500 mt-0.5">
-              Tổng phát sinh: {periodic?.summary.total_orders ?? 0} đơn
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-1.5 flex-row items-center justify-between space-y-0">
-            <CardTitle className="inline-flex items-center gap-1.5">
-              <BarChart3 className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />GIÁ TRỊ ĐƠN TB (AOV)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="font-mono text-xl font-bold text-[#38C6DF] tabular-nums">
-              {Number(periodic?.summary.avg_order_value ?? 0).toLocaleString('vi-VN')} đ
-            </p>
-            <p className="font-mono text-[10px] text-zinc-500 mt-0.5">Trung bình mỗi đơn hợp lệ</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-1.5 flex-row items-center justify-between space-y-0">
-            <CardTitle className="inline-flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />GIẢM GIÁ &amp; GOM KIỆN
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="font-mono text-xl font-bold text-amber-300 tabular-nums">
-              -{Number(periodic?.summary.total_discount ?? 0).toLocaleString('vi-VN')} đ
-            </p>
-            <p className="font-mono text-[10px] text-zinc-500 mt-0.5">
-              Tiết kiệm {periodic?.summary.consolidated_parcels_saved ?? 0} kiện vận chuyển nhờ gộp đơn
-            </p>
-          </CardContent>
-        </Card>
+      {/* Hàng biểu đồ chính: Trái 8 cột Doanh thu (Cột/Đường Gradient) + Phải 4 cột Donut 5 kênh */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-8">
+          <RevenueTrendChart
+            loading={loading}
+            hasData={Boolean(periodic)}
+            period={period}
+            periodLabel={periodLabel}
+            channelLabel={channelLabel}
+            fromDisplay={fromDisplay}
+            toDisplay={toDisplay}
+            series={periodic?.series || []}
+          />
+        </div>
+        <div className="xl:col-span-4">
+          <ChannelDonutChart
+            channels={periodic?.by_channel || []}
+            selectedChannel={channel}
+            onSelectChannel={setChannel}
+          />
+        </div>
       </div>
 
-      {/* Biểu đồ doanh thu định kỳ SVG trực tiếp */}
-      <Card>
-        <CardHeader className="pb-2 flex-row items-center justify-between space-y-0 flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[#38C6DF]" strokeWidth={1.75} />
-            <CardTitle>BIỂU ĐỒ DOANH THU THUẦN THEO {PERIOD_LABELS.find((p) => p.value === period)?.label.toUpperCase()}</CardTitle>
-          </div>
-          {hoveredBucket ? (
-            <div className="inline-flex items-center gap-3 px-2.5 py-1 rounded-md bg-[#17191D] border border-[#0E8FA6]/40 text-[11px] font-mono tabular-nums">
-              <span className="text-[#38C6DF] font-semibold">{hoveredBucket.bucket}</span>
-              <span className="text-white">{hoveredBucket.net_revenue.toLocaleString('vi-VN')} đ</span>
-              <span className="text-emerald-400">{hoveredBucket.valid_orders} đơn</span>
-              {hoveredBucket.total_discount > 0 && (
-                <span className="text-amber-300">KM -{hoveredBucket.total_discount.toLocaleString('vi-VN')} đ</span>
-              )}
-            </div>
-          ) : (
-            <span className="font-mono text-[10.5px] text-zinc-500">
-              Di chuột lên cột để xem chi tiết từng kỳ ({series.length} mốc)
-            </span>
-          )}
-        </CardHeader>
-        <CardContent>
-          {loading && !periodic ? (
-            <Skeleton className="h-56 w-full rounded-lg" />
-          ) : series.length === 0 ? (
-            <div className="h-48 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/[0.08] rounded-lg">
-              Chưa có dữ liệu đơn hàng trong khoảng thời gian từ {fromDate} đến {toDate}.
-            </div>
-          ) : (
-            <div className="w-full overflow-x-auto">
-              <svg
-                viewBox={`0 0 ${Math.max(680, series.length * 64 + 80)} 240`}
-                className="w-full h-56 select-none"
-                role="img"
-                aria-label="Biểu đồ doanh thu định kỳ"
-              >
-                {/* 4 đường lưới ngang */}
-                {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-                  const y = 195 - ratio * 165
-                  return (
-                    <g key={ratio}>
-                      <line
-                        x1={56}
-                        y1={y}
-                        x2={Math.max(660, series.length * 64 + 64)}
-                        y2={y}
-                        stroke="rgba(255,255,255,0.07)"
-                        strokeDasharray={ratio === 0 ? undefined : '3 3'}
-                      />
-                      <text
-                        x={48}
-                        y={y + 3.5}
-                        textAnchor="end"
-                        fill="#71717a"
-                        fontSize="10"
-                        fontFamily="ui-monospace, monospace"
-                      >
-                        {formatCompactVnd(maxRevenue * ratio)}
-                      </text>
-                    </g>
-                  )
-                })}
-
-                {series.map((item, idx) => {
-                  const chartWidth = Math.max(600, series.length * 64)
-                  const slotW = chartWidth / series.length
-                  const barW = Math.min(36, Math.max(14, slotW * 0.56))
-                  const x = 60 + idx * slotW + (slotW - barW) / 2
-                  const barH = Math.max(3, (item.net_revenue / maxRevenue) * 165)
-                  const y = 195 - barH
-                  const isHover = hoveredIdx === idx
-                  const shortLabel = item.bucket.length > 7 ? item.bucket.slice(5) : item.bucket
-
-                  return (
-                    <g
-                      key={item.bucket}
-                      onMouseEnter={() => setHoveredIdx(idx)}
-                      onMouseLeave={() => setHoveredIdx(null)}
-                      className="cursor-pointer"
-                    >
-                      <rect
-                        x={x}
-                        y={y}
-                        width={barW}
-                        height={barH}
-                        rx={4}
-                        fill={isHover ? '#38C6DF' : '#0E8FA6'}
-                        fillOpacity={isHover ? 1 : 0.85}
-                      />
-                      <text
-                        x={x + barW / 2}
-                        y={y - 6}
-                        textAnchor="middle"
-                        fill={isHover ? '#ffffff' : '#a1a1aa'}
-                        fontSize="9.5"
-                        fontFamily="ui-monospace, monospace"
-                      >
-                        {item.valid_orders}đ
-                      </text>
-                      <text
-                        x={x + barW / 2}
-                        y={214}
-                        textAnchor="middle"
-                        fill={isHover ? '#38C6DF' : '#71717a'}
-                        fontSize="10"
-                        fontFamily="ui-monospace, monospace"
-                      >
-                        {shortLabel}
-                      </text>
-                    </g>
-                  )
-                })}
-              </svg>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Bảng 2 cột: Doanh thu 5 kênh & Top 10 SKU bán chạy */}
+      {/* Bảng 2 cột: Chi tiết 5 kênh & Top 10 SKU bán chạy */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <Card className="overflow-hidden">
           <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
             <CardTitle className="inline-flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />DOANH THU THEO 5 KÊNH BÁN
+              <Layers className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />CHI TIẾT DOANH THU 5 KÊNH
             </CardTitle>
             <span className="font-mono text-[10px] text-zinc-500">Tầng Gold · v_periodic_revenue</span>
           </CardHeader>
@@ -424,16 +310,23 @@ export default function AnalyticsPage() {
                   {(periodic?.by_channel || []).map((c) => {
                     const meta = CHANNEL_META[c.source_channel] || { label: c.source_channel, dotCls: 'bg-zinc-400' }
                     const sharePct = totalChannelRev > 0 ? Math.round((c.net_revenue * 100) / totalChannelRev) : 0
+                    const barColor = CHANNEL_COLORS[c.source_channel] || '#0E8FA6'
+                    const isSelected = channel === c.source_channel
                     return (
-                      <TableRow key={c.source_channel}>
+                      <TableRow
+                        key={c.source_channel}
+                        onClick={() => setChannel((prev) => (prev === c.source_channel ? 'all' : c.source_channel))}
+                        className={`cursor-pointer ${isSelected ? 'bg-[#0E8FA6]/12' : ''}`}
+                        title="Nhấn để lọc biểu đồ & Top SKU theo kênh này"
+                      >
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${meta.dotCls}`} />
+                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: barColor }} />
                             <span className="font-medium text-zinc-100">{meta.label}</span>
                             <span className="font-mono text-[10px] text-zinc-500">{sharePct}%</span>
                           </div>
                           <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
-                            <div className="h-full bg-[#0E8FA6] rounded-full" style={{ width: `${sharePct}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${sharePct}%`, backgroundColor: barColor }} />
                           </div>
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs text-zinc-200 tabular-nums">
@@ -460,7 +353,7 @@ export default function AnalyticsPage() {
         <Card className="overflow-hidden">
           <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
             <CardTitle className="inline-flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />TOP 10 SKU BÁN CHẠY TRONG KỲ
+              <Package className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />TOP 10 SKU BÁN CHẠY · {channelLabel.toUpperCase()}
             </CardTitle>
             <span className="font-mono text-[10px] text-zinc-500">Không tính đơn nháp / hủy</span>
           </CardHeader>
@@ -472,7 +365,7 @@ export default function AnalyticsPage() {
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>#</TableHead>
-                    <TableHead>SKU &amp; Sản phẩm</TableHead>
+                    <TableHead>Sản phẩm &amp; SKU</TableHead>
                     <TableHead className="text-right">SL bán</TableHead>
                     <TableHead className="text-right">Doanh thu</TableHead>
                   </TableRow>
@@ -482,11 +375,11 @@ export default function AnalyticsPage() {
                     <TableRow key={s.sku}>
                       <TableCell className="font-mono text-xs text-zinc-500 w-8">{idx + 1}</TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-semibold text-[#38C6DF]">{s.sku}</span>
+                        <p className="text-xs font-medium text-zinc-100 truncate max-w-[230px]">{s.product_name}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-mono text-[10.5px] text-zinc-400">{s.sku}</span>
                           {s.category && <Badge variant="secondary" className="text-[9.5px] py-0 px-1.5">{s.category}</Badge>}
                         </div>
-                        <p className="text-[11px] text-zinc-300 truncate max-w-[220px] mt-0.5">{s.product_name}</p>
                       </TableCell>
                       <TableCell className="text-right font-mono text-xs font-semibold text-emerald-400 tabular-nums">
                         {s.qty_sold}

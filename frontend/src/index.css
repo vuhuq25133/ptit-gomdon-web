@@ -151,6 +151,9 @@
 
 /* Chế độ in phiếu đóng gói (Packing Slip) rõ nét nền trắng chữ đen */
 @media print {
+  @page {
+    margin: 12mm;
+  }
   html {
     zoom: 1 !important;
   }
@@ -158,21 +161,25 @@
     background: #ffffff !important;
     color: #090a0c !important;
   }
+  #root,
   .no-print {
     display: none !important;
   }
   .packing-slip-print {
     position: static !important;
+    inset: auto !important;
     left: auto !important;
     top: auto !important;
+    translate: none !important;
     transform: none !important;
     max-width: 100% !important;
     width: 100% !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     background: #ffffff !important;
     color: #090a0c !important;
     border: 1px solid #d4d4d8 !important;
     box-shadow: none !important;
+    page-break-inside: avoid;
   }
   .packing-slip-print * {
     background-color: transparent !important;

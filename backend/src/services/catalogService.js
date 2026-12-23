@@ -20,7 +20,70 @@ const setCatalogCacheForTest = (mapOrNull) => {
   testCatalogOverride = mapOrNull || null;
 };
 
-// Đọc trực tiếp 290 SKU (giá & tồn gốc) từ bảng inventory_items PostgreSQL (fallback HTTP Middleware khi bảng trống)
+// Đọc trực tiếp danh sách 290 SKU + tồn kho live (inventory_items trừ đơn đang giữ/bán) dùng chung cho Kho & Catalog
+const loadLiveInventoryList = async (dbClient = null) => {
+  const executor = dbClient || pool;
+  const [invRes, usageRes] = await Promise.all([
+    executor.query(`
+      SELECT sku, base_code, product_name, category, size,
+             unit_price, base_stock, low_stock_threshold, image_url, description, updated_at
+      FROM inventory_items
+      ORDER BY category ASC, sku ASC;
+    `),
+    executor.query(`
+      SELECT
+        oi.sku,
+        COALESCE(SUM(CASE WHEN o.status NOT IN (${STOCK_EXCLUDED_STATUSES_SQL}) THEN oi.quantity ELSE 0 END), 0)::int AS sold_qty,
+        COALESCE(SUM(CASE WHEN o.status = 'draft' THEN oi.quantity ELSE 0 END), 0)::int AS reserved_qty
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.status NOT IN ('cancelled', 'returned')
+      GROUP BY oi.sku;
+    `)
+  ]);
+
+  const usageMap = {};
+  for (const r of usageRes.rows || []) {
+    usageMap[String(r.sku).toUpperCase()] = {
+      sold_qty: Number(r.sold_qty || 0),
+      reserved_qty: Number(r.reserved_qty || 0)
+    };
+  }
+
+  return (invRes.rows || []).map((row) => {
+    const sku = String(row.sku || '').trim().toUpperCase();
+    const baseStock = Number(row.base_stock ?? 20);
+    const lowThresh = Number(row.low_stock_threshold ?? 5);
+    const usage = usageMap[sku] || { sold_qty: 0, reserved_qty: 0 };
+    const availableStock = Math.max(0, baseStock - usage.sold_qty);
+    const productName = row.product_name || sku;
+    return {
+      sku,
+      base_code: row.base_code || '',
+      product_name: productName,
+      name: productName,
+      base_name: productName.replace(/\s*-\s*Size\s+\w+$/i, ''),
+      category: row.category || '',
+      size: row.size || '',
+      unit_price: Number(row.unit_price || 0),
+      price: Number(row.unit_price || 0),
+      base_stock: baseStock,
+      stock: baseStock,
+      initial_stock: baseStock,
+      sold_qty: usage.sold_qty,
+      reserved_qty: usage.reserved_qty,
+      available_stock: availableStock,
+      low_stock_threshold: lowThresh,
+      is_low_stock: availableStock > 0 && availableStock <= lowThresh,
+      is_out_of_stock: availableStock <= 0,
+      image_url: row.image_url || '',
+      description: row.description || '',
+      updated_at: row.updated_at || null
+    };
+  });
+};
+
+// Đọc trực tiếp 290 SKU (giá & tổng nhập) từ bảng inventory_items PostgreSQL
 const getCanonicalCatalogMap = async (dbClient = null) => {
   if (testCatalogOverride) {
     return testCatalogOverride;
@@ -34,58 +97,26 @@ const getCanonicalCatalogMap = async (dbClient = null) => {
       FROM inventory_items
       ORDER BY sku ASC;
     `);
-    if (Array.isArray(rows) && rows.length > 0) {
-      const map = {};
-      for (const r of rows) {
-        const sku = String(r.sku || '').trim().toUpperCase();
-        if (!sku) continue;
-        map[sku] = {
-          sku,
-          base_code: r.base_code || '',
-          name: r.product_name || sku,
-          category: r.category || '',
-          size: r.size || '',
-          price: Number(r.unit_price || 0),
-          stock: Number(r.base_stock ?? 20),
-          low_stock_threshold: Number(r.low_stock_threshold ?? 5),
-          image_url: r.image_url || '',
-          description: r.description || ''
-        };
-      }
-      return map;
-    }
-  } catch (err) {
-    console.warn('[catalogService] Chưa đọc được bảng inventory_items, fallback Middleware:', err.message);
-  }
-
-  const mwUrl = process.env.MIDDLEWARE_URL || 'http://127.0.0.1:8000';
-  try {
-    const resp = await fetch(`${mwUrl}/inbound/landing-page/catalog`, {
-      signal: AbortSignal.timeout(2500)
-    });
-    const json = await resp.json();
     const map = {};
-    if (json && Array.isArray(json.skus)) {
-      for (const item of json.skus) {
-        const sku = String(item.sku || '').trim().toUpperCase();
-        if (!sku) continue;
-        map[sku] = {
-          sku,
-          base_code: item.base_code || '',
-          name: item.name || sku,
-          category: item.category || '',
-          size: item.size || '',
-          price: Number(item.price || 0),
-          stock: Number(item.initial_stock ?? item.stock ?? 20),
-          low_stock_threshold: Number(item.low_stock_threshold ?? 5),
-          image_url: item.image_url || '',
-          description: item.description || ''
-        };
-      }
+    for (const r of rows || []) {
+      const sku = String(r.sku || '').trim().toUpperCase();
+      if (!sku) continue;
+      map[sku] = {
+        sku,
+        base_code: r.base_code || '',
+        name: r.product_name || sku,
+        category: r.category || '',
+        size: r.size || '',
+        price: Number(r.unit_price || 0),
+        stock: Number(r.base_stock ?? 20),
+        low_stock_threshold: Number(r.low_stock_threshold ?? 5),
+        image_url: r.image_url || '',
+        description: r.description || ''
+      };
     }
     return map;
   } catch (err) {
-    console.warn('[catalogService] Chưa tải được catalog từ Middleware:', err.message);
+    console.warn('[catalogService] Không đọc được bảng inventory_items:', err.message);
     return {};
   }
 };
@@ -243,6 +274,7 @@ const recordStockMovementsInTx = async (executor, items, movementType, orderCode
 module.exports = {
   DEFAULT_WAREHOUSE_CODE,
   DEFAULT_WAREHOUSE_INFO,
+  loadLiveInventoryList,
   getCanonicalCatalogMap,
   resolveCanonicalItems,
   checkAndLockStockInTx,

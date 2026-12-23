@@ -3,7 +3,7 @@ const { getMiddlewareBaseUrl, buildMiddlewareHeaders } = require('../services/mi
 
 const router = express.Router();
 
-// POST /api/admin/dlq/replay — Proxy phục hồi DLQ sang Middleware (chỉ admin qua requireAdmin)
+// POST /api/admin/dlq/replay - Proxy phục hồi DLQ sang Middleware (chỉ admin qua requireAdmin)
 router.post('/dlq/replay', async (_req, res) => {
   try {
     const resp = await fetch(`${getMiddlewareBaseUrl()}/admin/dlq/replay`, {

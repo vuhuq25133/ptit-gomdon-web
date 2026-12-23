@@ -49,7 +49,7 @@ export default function OrderDetailDialog({
               <div className="flex items-center gap-2 flex-wrap pr-6">
                 <DialogTitle className="font-mono text-sm text-[#38C6DF]">{order.order_code}</DialogTitle>
                 {renderStatusBadge(order.status)}
-                {renderWarehouseStatusBadge(order.warehouse_status)}
+                {order.status !== 'cancelled' && renderWarehouseStatusBadge(order.warehouse_status)}
               </div>
               <DialogDescription>
                 Tạo lúc {new Date(order.created_at).toLocaleString('vi-VN')} · Kênh{' '}

@@ -1,4 +1,5 @@
 // Tiện ích dựng truy vấn lọc, tìm kiếm substring (kể cả ngày/giờ VN), sắp xếp và phân trang cho bảng orders
+const { parsePagination, buildVnDateSearchSql } = require('../../utils/pagination');
 
 const ORDER_SORT_COLUMNS = {
   created_at: 'o.created_at',
@@ -12,12 +13,7 @@ const ORDER_SORT_COLUMNS = {
 
 // Dựng mệnh đề ILIKE theo từng nhóm cột hoặc toàn bộ (khớp chuỗi con ngày/giờ giờ Việt Nam +07:00)
 const buildOrderSearchClause = (searchBy, p) => {
-  const dateClause = `(
-    to_char(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24:MI:SS DD/MM/YYYY') ILIKE ${p}
-    OR to_char(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24:MI DD-MM-YYYY') ILIKE ${p}
-    OR to_char(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY/MM/DD HH24:MI:SS') ILIKE ${p}
-    OR to_char(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') ILIKE ${p}
-  )`;
+  const dateClause = buildVnDateSearchSql('o.created_at', p);
   const codeClause = `(o.order_code ILIKE ${p} OR COALESCE(o.source_order_id, '') ILIKE ${p})`;
   const customerClause = `(
     o.shipping_name ILIKE ${p} OR o.shipping_phone ILIKE ${p}
@@ -43,7 +39,7 @@ const buildOrderSearchClause = (searchBy, p) => {
 const buildOrdersListQuery = (query = {}) => {
   const channel = query.channel ? String(query.channel).trim().toLowerCase() : '';
   const status = query.status ? String(query.status).trim().toLowerCase() : '';
-  const q = String(query.q ?? query.keyword ?? '').trim();
+  const { page, limit, offset, q } = parsePagination(query, { defaultLimit: 10, maxLimit: 100 });
   const searchBy = String(query.searchBy || 'all').trim().toLowerCase();
 
   const rawSortBy = String(query.sortBy || 'created_at').trim().toLowerCase();
@@ -51,10 +47,6 @@ const buildOrdersListQuery = (query = {}) => {
   const sortExpr = ORDER_SORT_COLUMNS[sortBy];
   const rawDir = String(query.sortDir ?? query.typeSort ?? 'desc').trim().toLowerCase();
   const sortDir = rawDir === 'asc' ? 'ASC' : 'DESC';
-
-  const page = Math.max(1, parseInt(String(query.page || '1'), 10) || 1);
-  const limit = Math.min(100, Math.max(1, parseInt(String(query.limit || '10'), 10) || 10));
-  const offset = (page - 1) * limit;
 
   const conditions = [];
   const params = [];

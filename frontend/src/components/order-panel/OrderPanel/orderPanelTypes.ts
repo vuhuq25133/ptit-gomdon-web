@@ -59,6 +59,7 @@ export type ActiveVoucherChip = {
 
 export type CatalogSkuOption = {
   sku: string
+  base_code?: string
   name: string
   base_name?: string
   price: number
@@ -70,6 +71,7 @@ export type CatalogSkuOption = {
   sold_qty?: number
   reserved_qty?: number
   available_stock?: number
+  image_url?: string
   keywords?: string[]
 }
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CatalogSkuOption } from '../OrderPanel'
 import { CATEGORY_LABELS, type StockMeta } from './skuComboboxUtils'
@@ -8,14 +9,36 @@ type SkuStockPortalProps = {
   pos: { top: number; left: number }
 }
 
+function resolveOptionImage(option: CatalogSkuOption): string {
+  if (option.image_url) return option.image_url
+  const baseCode = option.base_code || option.sku.replace(/-(?:XXL|XL|S|M|L)$/i, '')
+  return baseCode.startsWith('AW-') ? `/static/assets/products/${baseCode}.jpg` : ''
+}
+
 export default function SkuStockPortal({ option, stock, pos }: SkuStockPortalProps) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+
   if (typeof document === 'undefined') return null
+
+  const imageSrc = resolveOptionImage(option)
+  const showImage = Boolean(imageSrc && failedUrl !== imageSrc)
 
   return createPortal(
     <div
       style={{ top: pos.top, left: pos.left }}
       className="fixed z-[9999] w-[264px] pointer-events-none rounded-lg bg-[#111215] border border-white/[0.16] shadow-2xl shadow-black/75 p-3 space-y-2.5"
     >
+      {showImage && (
+        <div className="w-full h-40 rounded-md overflow-hidden bg-[#17191D] border border-white/[0.08] flex items-center justify-center">
+          <img
+            src={imageSrc}
+            alt={option.name}
+            className="w-full h-full object-contain"
+            onError={() => setFailedUrl(imageSrc)}
+          />
+        </div>
+      )}
+
       <div className="space-y-1.5 border-b border-white/[0.08] pb-2.5">
         <div className="flex items-center justify-between gap-1.5">
           <span className="font-mono text-[11px] font-semibold text-[#38C6DF] bg-[#0E8FA6]/12 border border-[#0E8FA6]/30 px-1.5 py-0.5 rounded">
