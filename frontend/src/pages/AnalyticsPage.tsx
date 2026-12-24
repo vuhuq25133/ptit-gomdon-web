@@ -51,10 +51,10 @@ type PeriodicResponse = {
   top_skus: TopSkuRow[]
 }
 
-const PERIOD_LABELS: Array<{ value: PeriodGranularity; label: string; defaultDays: number }> = [
-  { value: 'week', label: 'Theo Tuần', defaultDays: 83 },
-  { value: 'month', label: 'Theo Tháng', defaultDays: 180 },
-  { value: 'quarter', label: 'Theo Quý', defaultDays: 365 }
+const PERIOD_LABELS: Array<{ value: PeriodGranularity; label: string }> = [
+  { value: 'week', label: 'Theo Tuần' },
+  { value: 'month', label: 'Theo Tháng' },
+  { value: 'quarter', label: 'Theo Quý' }
 ]
 
 const PERIOD_SHORT_TITLES: Record<PeriodGranularity, string> = {
@@ -63,21 +63,27 @@ const PERIOD_SHORT_TITLES: Record<PeriodGranularity, string> = {
   quarter: 'Theo Quý'
 }
 
-const PRESETS_BY_PERIOD: Record<PeriodGranularity, Array<{ label: string; days: number }>> = {
+const PRESETS_BY_PERIOD: Record<PeriodGranularity, Array<{ label: string; count: number }>> = {
   week: [
-    { label: '4 tuần', days: 27 },
-    { label: '8 tuần', days: 55 },
-    { label: '12 tuần', days: 83 }
+    { label: '4 tuần', count: 4 },
+    { label: '8 tuần', count: 8 },
+    { label: '12 tuần', count: 12 }
   ],
   month: [
-    { label: '3 tháng', days: 90 },
-    { label: '6 tháng', days: 180 },
-    { label: '12 tháng', days: 365 }
+    { label: '3 tháng', count: 3 },
+    { label: '6 tháng', count: 6 },
+    { label: '12 tháng', count: 12 }
   ],
   quarter: [
-    { label: '2 quý', days: 180 },
-    { label: '4 quý (1 năm)', days: 365 }
+    { label: '2 quý', count: 2 },
+    { label: '4 quý (1 năm)', count: 4 }
   ]
+}
+
+const DEFAULT_COUNT_BY_PERIOD: Record<PeriodGranularity, number> = {
+  week: 12,
+  month: 6,
+  quarter: 4
 }
 
 const CHANNEL_OPTIONS = [
@@ -89,11 +95,51 @@ const CHANNEL_OPTIONS = [
   { value: 'tiktok', label: 'TikTok Shop' }
 ]
 
-function isoDateDaysAgo(daysBack: number): string {
-  const now = new Date()
-  const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000)
-  const dt = new Date(vnNow.getTime() - daysBack * 24 * 60 * 60 * 1000)
-  return dt.toISOString().slice(0, 10)
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function toIsoUtc(dt: Date): string {
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`
+}
+
+function getTodayVnIso(): string {
+  const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000)
+  return vnNow.toISOString().slice(0, 10)
+}
+
+function buildAlignedPresetRange(period: PeriodGranularity, count: number): { from: string; to: string } {
+  const today = getTodayVnIso()
+  const [y, m, d] = today.split('-').map(Number)
+
+  if (period === 'week') {
+    const dt = new Date(Date.UTC(y, m - 1, d))
+    const dow = dt.getUTCDay()
+    const diffToMon = dow === 0 ? -6 : 1 - dow
+    const curMon = new Date(Date.UTC(y, m - 1, d + diffToMon))
+    const curSun = new Date(Date.UTC(curMon.getUTCFullYear(), curMon.getUTCMonth(), curMon.getUTCDate() + 6))
+    const startMon = new Date(
+      Date.UTC(curMon.getUTCFullYear(), curMon.getUTCMonth(), curMon.getUTCDate() - (count - 1) * 7)
+    )
+    return { from: toIsoUtc(startMon), to: toIsoUtc(curSun) }
+  }
+
+  if (period === 'month') {
+    const endMonth = new Date(Date.UTC(y, m, 0)) // Ngày 28/29/30/31 cuối tháng hiện tại
+    const total = y * 12 + (m - 1) - (count - 1)
+    const sy = Math.floor(total / 12)
+    const sm = ((total % 12) + 12) % 12 + 1
+    return { from: `${sy}-${pad2(sm)}-01`, to: toIsoUtc(endMonth) }
+  }
+
+  // quarter: đầu quý bắt đầu -> ngày cuối quý hiện tại (31/03, 30/06, 30/09, 31/12)
+  const curQ = Math.floor((m - 1) / 3) + 1
+  const curStartM = (curQ - 1) * 3 + 1
+  const endQuarter = new Date(Date.UTC(y, curStartM + 2, 0))
+  const totalStart = y * 12 + (curStartM - 1) - (count - 1) * 3
+  const sy = Math.floor(totalStart / 12)
+  const sm = ((totalStart % 12) + 12) % 12 + 1
+  return { from: `${sy}-${pad2(sm)}-01`, to: toIsoUtc(endQuarter) }
 }
 
 function formatDateVn(iso: string): string {
@@ -109,8 +155,9 @@ export default function AnalyticsPage() {
   const [gold, setGold] = useState<GoldSummary | null>(null)
   const [period, setPeriod] = useState<PeriodGranularity>('week')
   const [channel, setChannel] = useState<string>('all')
-  const [fromDate, setFromDate] = useState<string>(() => isoDateDaysAgo(83))
-  const [toDate, setToDate] = useState<string>(() => isoDateDaysAgo(0))
+  const initialRange = useMemo(() => buildAlignedPresetRange('week', DEFAULT_COUNT_BY_PERIOD.week), [])
+  const [fromDate, setFromDate] = useState<string>(initialRange.from)
+  const [toDate, setToDate] = useState<string>(initialRange.to)
   const [periodic, setPeriodic] = useState<PeriodicResponse | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -145,15 +192,16 @@ export default function AnalyticsPage() {
   }, [fetchAnalytics])
 
   const handlePeriodChange = (next: PeriodGranularity) => {
-    const def = PERIOD_LABELS.find((p) => p.value === next)
+    const range = buildAlignedPresetRange(next, DEFAULT_COUNT_BY_PERIOD[next])
     setPeriod(next)
-    setFromDate(isoDateDaysAgo(def ? def.defaultDays : 83))
-    setToDate(isoDateDaysAgo(0))
+    setFromDate(range.from)
+    setToDate(range.to)
   }
 
-  const applyDateRangePreset = (days: number) => {
-    setFromDate(isoDateDaysAgo(days))
-    setToDate(isoDateDaysAgo(0))
+  const applyDateRangePreset = (count: number) => {
+    const range = buildAlignedPresetRange(period, count)
+    setFromDate(range.from)
+    setToDate(range.to)
   }
 
   const handleExportCsv = () => {
@@ -215,7 +263,7 @@ export default function AnalyticsPage() {
                 type="button"
                 size="xs"
                 variant="secondary"
-                onClick={() => applyDateRangePreset(preset.days)}
+                onClick={() => applyDateRangePreset(preset.count)}
               >
                 {preset.label}
               </Button>

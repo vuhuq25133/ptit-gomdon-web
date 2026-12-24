@@ -77,28 +77,260 @@ function sanitizeDateParam(raw, fallbackDate) {
   return fallbackDate;
 }
 
-const MAX_WEEKLY_SPAN_DAYS = 83; //12 tuần gần nhất
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_WEEKLY_BUCKETS = 12;
+const MAX_WEEKLY_SPAN_DAYS = MAX_WEEKLY_BUCKETS * 7 - 1; // 12 tuần đầy đủ (T2 -> CN = 83 ngày)
 
-function getDefaultDateRange(period) {
-  const now = new Date();
-  const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-  const toStr = vnNow.toISOString().slice(0, 10);
-  const daysBack = period === 'quarter' ? 365 : period === 'month' ? 180 : period === 'week' ? MAX_WEEKLY_SPAN_DAYS : 30;
-  const fromDt = new Date(vnNow.getTime() - daysBack * 24 * 60 * 60 * 1000);
-  return { from: fromDt.toISOString().slice(0, 10), to: toStr };
+const CHANNEL_LABELS_VI = {
+  landing_page: 'Web Storefront',
+  facebook: 'Facebook',
+  zalo: 'Zalo',
+  shopee: 'Shopee',
+  tiktok: 'TikTok Shop'
+};
+
+const CATEGORY_LABELS_VI = {
+  shirt: 'Áo thun / Jersey',
+  hoodie: 'Hoodie',
+  jacket: 'Áo khoác',
+  longsleeve: 'Áo dài tay'
+};
+
+const PERIOD_LABELS_VI = {
+  day: 'Theo Ngày',
+  week: 'Theo Tuần',
+  month: 'Theo Tháng',
+  quarter: 'Theo Quý'
+};
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
 }
 
-//  12 tuần gần nhất
-function clampWeeklyRange(period, fromDate, toDate) {
-  if (period !== 'week') return { fromDate, toDate, clamped: false };
-  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
-  const toMs = Date.parse(`${toDate}T00:00:00Z`);
-  const dayMs = 24 * 60 * 60 * 1000;
-  if (Math.round((toMs - fromMs) / dayMs) <= MAX_WEEKLY_SPAN_DAYS) {
-    return { fromDate, toDate, clamped: false };
+function parseIsoDateUtc(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function toIsoDateUtc(dt) {
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+function addDaysIso(iso, deltaDays) {
+  const dt = parseIsoDateUtc(iso);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return toIsoDateUtc(dt);
+}
+
+function formatDateVn(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso || '');
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function getTodayVnIso() {
+  const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return vnNow.toISOString().slice(0, 10);
+}
+
+function getIsoWeekStart(iso) {
+  const dt = parseIsoDateUtc(iso);
+  const dow = dt.getUTCDay(); // 0=CN, 1=T2 ... 6=T7
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  dt.setUTCDate(dt.getUTCDate() + diffToMon);
+  return toIsoDateUtc(dt);
+}
+
+function getIsoWeekEnd(iso) {
+  return addDaysIso(getIsoWeekStart(iso), 6);
+}
+
+function getMonthStart(iso) {
+  const [y, m] = iso.split('-').map(Number);
+  return `${y}-${pad2(m)}-01`;
+}
+
+function getMonthEnd(iso) {
+  const [y, m] = iso.split('-').map(Number);
+  return toIsoDateUtc(new Date(Date.UTC(y, m, 0)));
+}
+
+function getQuarterBounds(iso) {
+  const [y, m] = iso.split('-').map(Number);
+  const q = Math.floor((m - 1) / 3) + 1;
+  const startM = (q - 1) * 3 + 1;
+  const endM = startM + 2;
+  return {
+    year: y,
+    quarter: q,
+    start: `${y}-${pad2(startM)}-01`,
+    end: toIsoDateUtc(new Date(Date.UTC(y, endM, 0)))
+  };
+}
+
+function addMonthsToStart(year, month1Based, deltaMonths) {
+  const total = year * 12 + (month1Based - 1) + deltaMonths;
+  const ny = Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12 + 1;
+  return `${ny}-${pad2(nm)}-01`;
+}
+
+// Chuẩn hóa khoảng ngày mặc định khớp đúng biên cuối tuần (CN), cuối tháng (28/29/30/31) và cuối quý
+function getDefaultDateRange(period) {
+  const today = getTodayVnIso();
+  const [y, m] = today.split('-').map(Number);
+
+  if (period === 'week') {
+    const endSun = getIsoWeekEnd(today);
+    const startMon = addDaysIso(getIsoWeekStart(today), -(MAX_WEEKLY_BUCKETS - 1) * 7);
+    return { from: startMon, to: endSun };
   }
-  const minFrom = new Date(toMs - MAX_WEEKLY_SPAN_DAYS * dayMs).toISOString().slice(0, 10);
-  return { fromDate: minFrom, toDate, clamped: true };
+  if (period === 'month') {
+    const endMonth = getMonthEnd(today);
+    const startMonth = addMonthsToStart(y, m, -5); // 6 tháng gần nhất trọn tháng
+    return { from: startMonth, to: endMonth };
+  }
+  if (period === 'quarter') {
+    const curQ = getQuarterBounds(today);
+    const curStartM = (curQ.quarter - 1) * 3 + 1;
+    const startQ = addMonthsToStart(curQ.year, curStartM, -9); // 4 quý gần nhất trọn quý
+    return { from: startQ, to: curQ.end };
+  }
+  return { from: addDaysIso(today, -29), to: today };
+}
+
+// Chuẩn hóa biên ngày truy vấn theo đúng loại kỳ (tuần: T2->CN, tháng: 01->cuối tháng, quý: đầu quý->cuối quý)
+function alignRangeToPeriod(period, fromDate, toDate) {
+  if (period === 'week') {
+    const alignedTo = getIsoWeekEnd(toDate);
+    let alignedFrom = getIsoWeekStart(fromDate);
+    const spanDays = Math.round((parseIsoDateUtc(alignedTo) - parseIsoDateUtc(alignedFrom)) / DAY_MS);
+    let clamped = false;
+    if (spanDays > MAX_WEEKLY_SPAN_DAYS) {
+      alignedFrom = addDaysIso(alignedTo, -MAX_WEEKLY_SPAN_DAYS);
+      clamped = true;
+    }
+    return { fromDate: alignedFrom, toDate: alignedTo, clamped };
+  }
+  if (period === 'month') {
+    return { fromDate: getMonthStart(fromDate), toDate: getMonthEnd(toDate), clamped: false };
+  }
+  if (period === 'quarter') {
+    return {
+      fromDate: getQuarterBounds(fromDate).start,
+      toDate: getQuarterBounds(toDate).end,
+      clamped: false
+    };
+  }
+  return { fromDate, toDate, clamped: false };
+}
+
+function getBucketBounds(period, bucket) {
+  const s = String(bucket || '').trim();
+  if (period === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const start = getIsoWeekStart(s);
+    return { period_start: start, period_end: addDaysIso(start, 6) };
+  }
+  if (period === 'month' && /^\d{4}-\d{2}$/.test(s)) {
+    const start = `${s}-01`;
+    return { period_start: start, period_end: getMonthEnd(start) };
+  }
+  if (period === 'quarter' && /^(\d{4})-Q([1-4])$/.test(s)) {
+    const [, yStr, qStr] = s.match(/^(\d{4})-Q([1-4])$/);
+    const y = Number(yStr);
+    const q = Number(qStr);
+    const startM = (q - 1) * 3 + 1;
+    const endM = startM + 2;
+    return {
+      period_start: `${y}-${pad2(startM)}-01`,
+      period_end: toIsoDateUtc(new Date(Date.UTC(y, endM, 0)))
+    };
+  }
+  return { period_start: s, period_end: s };
+}
+
+function formatBucketReportLabel(period, bucket, periodStart, periodEnd) {
+  if (period === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(periodStart) && /^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) {
+    const [y1, m1, d1] = periodStart.split('-');
+    const [y2, m2, d2] = periodEnd.split('-');
+    if (y1 === y2 && m1 === m2) return `Tuần ${d1}-${d2}/${m1}/${y1}`;
+    if (y1 === y2) return `Tuần ${d1}/${m1}-${d2}/${m2}/${y1}`;
+    return `Tuần ${d1}/${m1}/${y1}-${d2}/${m2}/${y2}`;
+  }
+  if (period === 'month' && /^\d{4}-\d{2}$/.test(bucket)) {
+    const [y, m] = bucket.split('-');
+    return `Tháng ${Number(m)}/${y}`;
+  }
+  if (period === 'quarter' && /^(\d{4})-Q([1-4])$/.test(bucket)) {
+    const [, y, q] = bucket.match(/^(\d{4})-Q([1-4])$/);
+    return `Quý ${q}/${y}`;
+  }
+  return formatDateVn(bucket);
+}
+
+// Điền đầy đủ các mốc kỳ liên tục trong [fromDate, toDate] để biểu đồ & báo cáo không bị đứt đoạn
+function buildCompleteSeries(period, fromDate, toDate, rawRows) {
+  const byBucket = new Map();
+  for (const r of rawRows) {
+    byBucket.set(String(r.bucket), r);
+  }
+
+  const buckets = [];
+  if (period === 'week') {
+    let cur = getIsoWeekStart(fromDate);
+    const endStart = getIsoWeekStart(toDate);
+    let guard = 0;
+    while (cur <= endStart && guard < MAX_WEEKLY_BUCKETS) {
+      buckets.push(cur);
+      cur = addDaysIso(cur, 7);
+      guard += 1;
+    }
+  } else if (period === 'month') {
+    const [sy, sm] = fromDate.split('-').map(Number);
+    const [ey, em] = toDate.split('-').map(Number);
+    let total = sy * 12 + (sm - 1);
+    const endTotal = ey * 12 + (em - 1);
+    let guard = 0;
+    while (total <= endTotal && guard < 60) {
+      const y = Math.floor(total / 12);
+      const m = (total % 12) + 1;
+      buckets.push(`${y}-${pad2(m)}`);
+      total += 1;
+      guard += 1;
+    }
+  } else if (period === 'quarter') {
+    const sq = getQuarterBounds(fromDate);
+    const eq = getQuarterBounds(toDate);
+    let total = sq.year * 4 + (sq.quarter - 1);
+    const endTotal = eq.year * 4 + (eq.quarter - 1);
+    let guard = 0;
+    while (total <= endTotal && guard < 24) {
+      const y = Math.floor(total / 4);
+      const q = (total % 4) + 1;
+      buckets.push(`${y}-Q${q}`);
+      total += 1;
+      guard += 1;
+    }
+  } else {
+    for (const r of rawRows) buckets.push(String(r.bucket));
+  }
+
+  // Nếu dữ liệu có bucket trùng khớp thì ghép; nếu không có bất kỳ bản ghi nào thì vẫn giữ đủ mốc 0
+  return buckets.map((bucket) => {
+    const row = byBucket.get(bucket);
+    const { period_start, period_end } = getBucketBounds(period, bucket);
+    return {
+      bucket,
+      period_start,
+      period_end,
+      period_label: formatBucketReportLabel(period, bucket, period_start, period_end),
+      total_orders: Number(row?.total_orders || 0),
+      valid_orders: Number(row?.valid_orders || 0),
+      cancelled_orders: Number(row?.cancelled_orders || 0),
+      net_revenue: Number(row?.net_revenue || 0),
+      total_discount: Number(row?.total_discount || 0)
+    };
+  });
 }
 
 const ALLOWED_ANALYTICS_CHANNELS = new Set(['landing_page', 'facebook', 'zalo', 'shopee', 'tiktok']);
@@ -108,16 +340,30 @@ function sanitizeChannelParam(raw) {
   return ALLOWED_ANALYTICS_CHANNELS.has(s) ? s : 'all';
 }
 
-function computePreviousRange(fromDate, toDate) {
-  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
-  const toMs = Date.parse(`${toDate}T00:00:00Z`);
-  const dayMs = 24 * 60 * 60 * 1000;
-  const spanDays = Math.max(1, Math.round((toMs - fromMs) / dayMs) + 1);
-  const prevTo = new Date(fromMs - dayMs);
-  const prevFrom = new Date(fromMs - spanDays * dayMs);
+function computePreviousRange(period, fromDate, toDate) {
+  if (period === 'month') {
+    const [sy, sm] = fromDate.split('-').map(Number);
+    const [ey, em] = toDate.split('-').map(Number);
+    const months = Math.max(1, (ey - sy) * 12 + (em - sm) + 1);
+    const prevFrom = addMonthsToStart(sy, sm, -months);
+    const prevToStart = addMonthsToStart(sy, sm, -1);
+    return { prevFrom, prevTo: getMonthEnd(prevToStart) };
+  }
+  if (period === 'quarter') {
+    const sq = getQuarterBounds(fromDate);
+    const eq = getQuarterBounds(toDate);
+    const quarters = Math.max(1, (eq.year - sq.year) * 4 + (eq.quarter - sq.quarter) + 1);
+    const startM = (sq.quarter - 1) * 3 + 1;
+    const prevFrom = addMonthsToStart(sq.year, startM, -quarters * 3);
+    const prevEndMonthStart = addMonthsToStart(sq.year, startM, -1);
+    return { prevFrom, prevTo: getMonthEnd(prevEndMonthStart) };
+  }
+  const fromMs = parseIsoDateUtc(fromDate).getTime();
+  const toMs = parseIsoDateUtc(toDate).getTime();
+  const spanDays = Math.max(1, Math.round((toMs - fromMs) / DAY_MS) + 1);
   return {
-    prevFrom: prevFrom.toISOString().slice(0, 10),
-    prevTo: prevTo.toISOString().slice(0, 10)
+    prevFrom: toIsoDateUtc(new Date(fromMs - spanDays * DAY_MS)),
+    prevTo: toIsoDateUtc(new Date(fromMs - DAY_MS))
   };
 }
 
@@ -255,7 +501,7 @@ async function fetchPeriodicDataset(period, fromDate, toDate, channel = 'all') {
   const viewChannelFilter = hasChannel ? 'AND source_channel = $3' : '';
   const ordersChannelFilter = hasChannel ? 'AND o.source_channel = $3' : '';
   const ordersBareChannelFilter = hasChannel ? 'AND source_channel = $3' : '';
-  const { prevFrom, prevTo } = computePreviousRange(fromDate, toDate);
+  const { prevFrom, prevTo } = computePreviousRange(period, fromDate, toDate);
   const prevParams = hasChannel ? [prevFrom, prevTo, channel] : [prevFrom, prevTo];
 
   const runQueries = async () => {
@@ -349,15 +595,17 @@ async function fetchPeriodicDataset(period, fromDate, toDate, channel = 'all') {
     const prevRev = Number(prevRow.net_revenue || 0);
     const prevCust = Number(prevRow.unique_customers || 0);
 
+    const rawSeries = seriesRes.rows.map((r) => ({
+      bucket: String(r.bucket),
+      total_orders: Number(r.total_orders || 0),
+      valid_orders: Number(r.valid_orders || 0),
+      cancelled_orders: Number(r.cancelled_orders || 0),
+      net_revenue: Number(r.net_revenue || 0),
+      total_discount: Number(r.total_discount || 0)
+    }));
+
     return {
-      series: seriesRes.rows.map((r) => ({
-        bucket: String(r.bucket),
-        total_orders: Number(r.total_orders || 0),
-        valid_orders: Number(r.valid_orders || 0),
-        cancelled_orders: Number(r.cancelled_orders || 0),
-        net_revenue: Number(r.net_revenue || 0),
-        total_discount: Number(r.total_discount || 0)
-      })),
+      series: buildCompleteSeries(period, fromDate, toDate, rawSeries),
       by_channel: channelRes.rows.map((r) => ({
         source_channel: r.source_channel,
         total_orders: Number(r.total_orders || 0),
@@ -397,6 +645,21 @@ async function fetchPeriodicDataset(period, fromDate, toDate, channel = 'all') {
   }
 }
 
+function summarizeSeries(series) {
+  const summary = series.reduce(
+    (acc, r) => ({
+      total_orders: acc.total_orders + r.total_orders,
+      valid_orders: acc.valid_orders + r.valid_orders,
+      cancelled_orders: acc.cancelled_orders + r.cancelled_orders,
+      net_revenue: acc.net_revenue + r.net_revenue,
+      total_discount: acc.total_discount + r.total_discount
+    }),
+    { total_orders: 0, valid_orders: 0, cancelled_orders: 0, net_revenue: 0, total_discount: 0 }
+  );
+  summary.avg_order_value = summary.valid_orders > 0 ? Math.round(summary.net_revenue / summary.valid_orders) : 0;
+  return summary;
+}
+
 // GET /api/orders/analytics/periodic?period=week|month|quarter&channel=all|...&from=YYYY-MM-DD&to=YYYY-MM-DD
 const getPeriodicAnalytics = async (req, res) => {
   const rawPeriod = String(req.query.period || 'week').trim().toLowerCase();
@@ -406,24 +669,14 @@ const getPeriodicAnalytics = async (req, res) => {
   let fromDate = sanitizeDateParam(req.query.from, defaults.from);
   let toDate = sanitizeDateParam(req.query.to, defaults.to);
   if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
-  const clampedInfo = clampWeeklyRange(period, fromDate, toDate);
-  fromDate = clampedInfo.fromDate;
-  toDate = clampedInfo.toDate;
+  const aligned = alignRangeToPeriod(period, fromDate, toDate);
+  fromDate = aligned.fromDate;
+  toDate = aligned.toDate;
 
   try {
     const data = await fetchPeriodicDataset(period, fromDate, toDate, channel);
-    const series = period === 'week' && data.series.length > 12 ? data.series.slice(-12) : data.series;
-    const summary = series.reduce(
-      (acc, r) => ({
-        total_orders: acc.total_orders + r.total_orders,
-        valid_orders: acc.valid_orders + r.valid_orders,
-        cancelled_orders: acc.cancelled_orders + r.cancelled_orders,
-        net_revenue: acc.net_revenue + r.net_revenue,
-        total_discount: acc.total_discount + r.total_discount
-      }),
-      { total_orders: 0, valid_orders: 0, cancelled_orders: 0, net_revenue: 0, total_discount: 0 }
-    );
-    summary.avg_order_value = summary.valid_orders > 0 ? Math.round(summary.net_revenue / summary.valid_orders) : 0;
+    const series = period === 'week' && data.series.length > MAX_WEEKLY_BUCKETS ? data.series.slice(-MAX_WEEKLY_BUCKETS) : data.series;
+    const summary = summarizeSeries(series);
     summary.consolidated_parcels_saved = data.consolidated_parcels_saved;
     summary.unique_customers = data.unique_customers;
 
@@ -441,7 +694,7 @@ const getPeriodicAnalytics = async (req, res) => {
       channel,
       from: fromDate,
       to: toDate,
-      weekly_range_clamped: clampedInfo.clamped,
+      weekly_range_clamped: aligned.clamped,
       summary,
       previous_period: prev,
       delta_pct,
@@ -463,28 +716,120 @@ const exportPeriodicCsv = async (req, res) => {
   let fromDate = sanitizeDateParam(req.query.from, defaults.from);
   let toDate = sanitizeDateParam(req.query.to, defaults.to);
   if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
-  const clampedInfo = clampWeeklyRange(period, fromDate, toDate);
-  fromDate = clampedInfo.fromDate;
-  toDate = clampedInfo.toDate;
+  const aligned = alignRangeToPeriod(period, fromDate, toDate);
+  fromDate = aligned.fromDate;
+  toDate = aligned.toDate;
 
   try {
     const data = await fetchPeriodicDataset(period, fromDate, toDate, channel);
-    const series = period === 'week' && data.series.length > 12 ? data.series.slice(-12) : data.series;
+    const series = period === 'week' && data.series.length > MAX_WEEKLY_BUCKETS ? data.series.slice(-MAX_WEEKLY_BUCKETS) : data.series;
+    const summary = summarizeSeries(series);
+    const channelLabel = channel === 'all' ? 'Tất cả 5 kênh' : (CHANNEL_LABELS_VI[channel] || channel);
+    const rangeVn = `${formatDateVn(fromDate)} - ${formatDateVn(toDate)}`;
+    const totalChannelRev = data.by_channel.reduce((acc, c) => acc + c.net_revenue, 0);
+    const channelTotals = data.by_channel.reduce(
+      (acc, c) => ({
+        total_orders: acc.total_orders + c.total_orders,
+        valid_orders: acc.valid_orders + c.valid_orders,
+        cancelled_orders: acc.cancelled_orders + c.cancelled_orders,
+        net_revenue: acc.net_revenue + c.net_revenue,
+        total_discount: acc.total_discount + c.total_discount
+      }),
+      { total_orders: 0, valid_orders: 0, cancelled_orders: 0, net_revenue: 0, total_discount: 0 }
+    );
+
     const lines = [];
-    lines.push(['Ky bao cao', 'Tong don', 'Don hop le', 'Don huy/hoan', 'Doanh thu thuan (VND)', 'Tong giam gia (VND)'].map(csvCell).join(','));
+    lines.push(['BÁO CÁO THỐNG KÊ DOANH THU ĐỊNH KỲ - GOMDON HUB'].map(csvCell).join(','));
+    lines.push(['Loại kỳ', PERIOD_LABELS_VI[period] || period, 'Kênh lọc', channelLabel, 'Khoảng thời gian', rangeVn].map(csvCell).join(','));
+    lines.push([
+      'Tổng doanh thu thuần (VNĐ)', summary.net_revenue,
+      'Tổng đơn hợp lệ', summary.valid_orders,
+      'Giá trị đơn trung bình - AOV (VNĐ)', summary.avg_order_value
+    ].map(csvCell).join(','));
+    lines.push('');
+
+    lines.push(['1. DOANH THU THEO KỲ'].map(csvCell).join(','));
+    lines.push([
+      'Kỳ báo cáo',
+      'Từ ngày - Đến ngày',
+      'Tổng đơn',
+      'Đơn hợp lệ',
+      'Đơn hủy/hoàn',
+      'Doanh thu thuần (VNĐ)',
+      'Tổng giảm giá (VNĐ)',
+      'AOV (VNĐ)'
+    ].map(csvCell).join(','));
     for (const r of series) {
-      lines.push([r.bucket, r.total_orders, r.valid_orders, r.cancelled_orders, r.net_revenue, r.total_discount].map(csvCell).join(','));
+      const rowAov = r.valid_orders > 0 ? Math.round(r.net_revenue / r.valid_orders) : 0;
+      const periodSpan = `${formatDateVn(r.period_start)} - ${formatDateVn(r.period_end)}`;
+      lines.push([
+        r.period_label,
+        periodSpan,
+        r.total_orders,
+        r.valid_orders,
+        r.cancelled_orders,
+        r.net_revenue,
+        r.total_discount,
+        rowAov
+      ].map(csvCell).join(','));
     }
+    lines.push([
+      'TỔNG CỘNG',
+      rangeVn,
+      summary.total_orders,
+      summary.valid_orders,
+      summary.cancelled_orders,
+      summary.net_revenue,
+      summary.total_discount,
+      summary.avg_order_value
+    ].map(csvCell).join(','));
     lines.push('');
-    lines.push(['Kenh ban hang', 'Tong don', 'Don hop le', 'Don huy/hoan', 'Doanh thu thuan (VND)', 'Tong giam gia (VND)'].map(csvCell).join(','));
+
+    lines.push(['2. CƠ CẤU DOANH THU THEO 5 KÊNH BÁN'].map(csvCell).join(','));
+    lines.push([
+      'Kênh bán hàng',
+      'Tổng đơn',
+      'Đơn hợp lệ',
+      'Đơn hủy/hoàn',
+      'Doanh thu thuần (VNĐ)',
+      'Tổng giảm giá (VNĐ)',
+      'Tỷ trọng (%)'
+    ].map(csvCell).join(','));
     for (const c of data.by_channel) {
-      lines.push([c.source_channel, c.total_orders, c.valid_orders, c.cancelled_orders, c.net_revenue, c.total_discount].map(csvCell).join(','));
+      const sharePct = totalChannelRev > 0 ? Number(((c.net_revenue * 100) / totalChannelRev).toFixed(1)) : 0;
+      lines.push([
+        CHANNEL_LABELS_VI[c.source_channel] || c.source_channel,
+        c.total_orders,
+        c.valid_orders,
+        c.cancelled_orders,
+        c.net_revenue,
+        c.total_discount,
+        sharePct
+      ].map(csvCell).join(','));
     }
+    lines.push([
+      'TỔNG CỘNG',
+      channelTotals.total_orders,
+      channelTotals.valid_orders,
+      channelTotals.cancelled_orders,
+      channelTotals.net_revenue,
+      channelTotals.total_discount,
+      totalChannelRev > 0 ? 100 : 0
+    ].map(csvCell).join(','));
     lines.push('');
-    lines.push(['Top SKU', 'Ten san pham', 'Danh muc', 'So luong ban', 'Doanh thu (VND)'].map(csvCell).join(','));
-    for (const s of data.top_skus) {
-      lines.push([s.sku, s.product_name, s.category, s.qty_sold, s.revenue].map(csvCell).join(','));
-    }
+
+    lines.push(['3. TOP 10 SẢN PHẨM (SKU) BÁN CHẠY'].map(csvCell).join(','));
+    lines.push(['STT', 'Mã SKU', 'Tên sản phẩm', 'Danh mục', 'Số lượng bán', 'Doanh thu (VNĐ)'].map(csvCell).join(','));
+    data.top_skus.forEach((s, idx) => {
+      lines.push([
+        idx + 1,
+        s.sku,
+        s.product_name,
+        CATEGORY_LABELS_VI[s.category] || s.category || '-',
+        s.qty_sold,
+        s.revenue
+      ].map(csvCell).join(','));
+    });
 
     const csvContent = `\uFEFF${lines.join('\r\n')}\r\n`;
     const chSuffix = channel !== 'all' ? `_${channel}` : '';

@@ -7,6 +7,9 @@ export type PeriodGranularity = 'week' | 'month' | 'quarter'
 
 export type PeriodicBucket = {
   bucket: string
+  period_start?: string
+  period_end?: string
+  period_label?: string
   total_orders: number
   valid_orders: number
   cancelled_orders: number
@@ -25,29 +28,69 @@ type RevenueTrendChartProps = {
   series: PeriodicBucket[]
 }
 
-function formatBucketAxis(bucket: string, period: PeriodGranularity): string {
+function getWeekEndIso(startIso: string): string {
+  const [y, m, d] = startIso.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + 6))
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+}
+
+function formatDateShort(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
+  const [y, m, d] = iso.split('-')
+  return `${d}/${m}/${y}`
+}
+
+function formatBucketAxis(item: PeriodicBucket, period: PeriodGranularity, multiYear: boolean): string {
+  const { bucket } = item
   if (period === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(bucket)) {
-    const [, mm, dd] = bucket.split('-')
-    return `T ${dd}/${mm}`
+    const startIso = item.period_start || bucket
+    const endIso = item.period_end || getWeekEndIso(startIso)
+    const [, m1, d1] = startIso.split('-')
+    const [, m2, d2] = endIso.split('-')
+    if (m1 === m2) return `${Number(d1)}-${Number(d2)}/${Number(m1)}`
+    return `${Number(d1)}/${Number(m1)}-${Number(d2)}/${Number(m2)}`
   }
   if (period === 'month' && /^\d{4}-\d{2}$/.test(bucket)) {
     const [yyyy, mm] = bucket.split('-')
-    return `${mm}/${yyyy}`
+    return multiYear ? `${Number(mm)}/${yyyy.slice(2)}` : `${Number(mm)}`
+  }
+  if (period === 'quarter' && /^(\d{4})-Q([1-4])$/.test(bucket)) {
+    const match = bucket.match(/^(\d{4})-Q([1-4])$/)
+    if (match) {
+      const [, yyyy, q] = match
+      return multiYear ? `Quý ${q}/${yyyy.slice(2)}` : `Quý ${q}`
+    }
   }
   return bucket
 }
 
-function formatBucketTooltip(bucket: string, period: PeriodGranularity): string {
+function formatBucketTooltip(item: PeriodicBucket, period: PeriodGranularity): string {
+  const { bucket } = item
   if (period === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(bucket)) {
-    const [yyyy, mm, dd] = bucket.split('-')
-    return `Tuần từ ${dd}/${mm}/${yyyy}`
+    const startIso = item.period_start || bucket
+    const endIso = item.period_end || getWeekEndIso(startIso)
+    return `Tuần ${formatDateShort(startIso)} - ${formatDateShort(endIso)}`
   }
   if (period === 'month' && /^\d{4}-\d{2}$/.test(bucket)) {
     const [yyyy, mm] = bucket.split('-')
-    return `Tháng ${mm}/${yyyy}`
+    const rangeSuffix =
+      item.period_start && item.period_end
+        ? ` (${item.period_start.slice(8, 10)}/${mm} - ${item.period_end.slice(8, 10)}/${mm})`
+        : ''
+    return `Tháng ${Number(mm)}/${yyyy}${rangeSuffix}`
   }
-  if (period === 'quarter') return `Quý ${bucket}`
-  return bucket
+  if (period === 'quarter' && /^(\d{4})-Q([1-4])$/.test(bucket)) {
+    const match = bucket.match(/^(\d{4})-Q([1-4])$/)
+    if (match) {
+      const [, yyyy, q] = match
+      const rangeSuffix =
+        item.period_start && item.period_end
+          ? ` (${item.period_start.slice(8, 10)}/${item.period_start.slice(5, 7)} - ${item.period_end.slice(8, 10)}/${item.period_end.slice(5, 7)})`
+          : ''
+      return `Quý ${q}/${yyyy}${rangeSuffix}`
+    }
+  }
+  return item.period_label || bucket
 }
 
 function formatCompactVnd(val: number): string {
@@ -75,22 +118,40 @@ export default function RevenueTrendChart({
     [series]
   )
 
+  const hasAnyOrders = useMemo(
+    () => series.some((s) => Number(s.total_orders || 0) > 0 || Number(s.net_revenue || 0) > 0),
+    [series]
+  )
+
+  const yearsInSeries = useMemo(() => {
+    const ys = new Set<string>()
+    for (const s of series) {
+      const m = String(s.bucket || '').match(/^(\d{4})/)
+      if (m) ys.add(m[1])
+    }
+    return Array.from(ys)
+  }, [series])
+  const multiYear = yearsInSeries.length > 1
+  const singleYearLabel = yearsInSeries.length === 1 ? yearsInSeries[0] : ''
+
   const hoveredBucket = hoveredIdx !== null && hoveredIdx < series.length ? series[hoveredIdx] : null
-  const svgW = Math.max(660, series.length * 72 + 88)
-  const plotLeft = 60
+  const perSlotMinW = period === 'week' ? 86 : 78
+  const svgW = Math.max(700, series.length * perSlotMinW + 96)
+  const plotLeft = 64
   const plotRight = svgW - 24
   const plotW = plotRight - plotLeft
-  const plotBottom = 202
-  const plotHeight = 166
+  const plotBottom = 200
+  const plotHeight = 160
 
   const points = useMemo(() => {
     if (series.length === 0) return []
     const slotW = plotW / series.length
     return series.map((item, idx) => {
       const cx = plotLeft + idx * slotW + slotW / 2
-      const barH = Math.max(3, (item.net_revenue / maxRevenue) * plotHeight)
+      const rev = Number(item.net_revenue || 0)
+      const barH = rev > 0 ? Math.max(4, (rev / maxRevenue) * plotHeight) : 0
       const cy = plotBottom - barH
-      return { item, idx, cx, cy, barH, slotW }
+      return { item, idx, cx, cy, barH, slotW, rev }
     })
   }, [series, plotW, maxRevenue])
 
@@ -106,6 +167,12 @@ export default function RevenueTrendChart({
     return `${linePath} L ${last.cx.toFixed(1)} ${plotBottom} L ${first.cx.toFixed(1)} ${plotBottom} Z`
   }, [points, linePath])
 
+  const axisFooterHint = useMemo(() => {
+    if (period === 'month') return singleYearLabel ? `Tháng (Năm ${singleYearLabel})` : 'Tháng / Năm'
+    if (period === 'quarter') return singleYearLabel ? `Quý (Năm ${singleYearLabel})` : 'Quý / Năm'
+    return 'Tuần (Thứ 2 - Chủ nhật)'
+  }, [period, singleYearLabel])
+
   return (
     <Card className="flex flex-col">
       <CardHeader className="pb-2 flex-row items-center justify-between space-y-0 flex-wrap gap-2">
@@ -119,7 +186,7 @@ export default function RevenueTrendChart({
         <div className="flex items-center gap-2 flex-wrap">
           {hoveredBucket ? (
             <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-md bg-[#17191D] border border-[#0E8FA6]/40 text-[11px] font-mono tabular-nums">
-              <span className="text-[#38C6DF] font-semibold">{formatBucketTooltip(hoveredBucket.bucket, period)}</span>
+              <span className="text-[#38C6DF] font-semibold">{formatBucketTooltip(hoveredBucket, period)}</span>
               <span className="text-white">{hoveredBucket.net_revenue.toLocaleString('vi-VN')} đ</span>
               <span className="text-emerald-400">{hoveredBucket.valid_orders} đơn</span>
               {hoveredBucket.total_discount > 0 && (
@@ -128,7 +195,7 @@ export default function RevenueTrendChart({
             </div>
           ) : (
             <span className="font-mono text-[10.5px] text-zinc-500">
-              Di chuột xem chi tiết ({series.length} mốc)
+              {axisFooterHint} · {series.length} mốc
             </span>
           )}
 
@@ -162,14 +229,14 @@ export default function RevenueTrendChart({
       <CardContent className="flex-1 flex flex-col justify-center">
         {loading && !hasData ? (
           <Skeleton className="h-64 w-full rounded-lg" />
-        ) : series.length === 0 ? (
+        ) : series.length === 0 || !hasAnyOrders ? (
           <div className="h-60 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/[0.08] rounded-lg">
             Chưa có dữ liệu đơn hàng ({channelLabel}) từ {fromDisplay} đến {toDisplay}.
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
             <svg
-              viewBox={`0 0 ${svgW} 248`}
+              viewBox={`0 0 ${svgW} 252`}
               className="w-full h-64 select-none"
               role="img"
               aria-label="Biểu đồ doanh thu định kỳ"
@@ -198,7 +265,7 @@ export default function RevenueTrendChart({
                       y1={y}
                       x2={plotRight}
                       y2={y}
-                      stroke="rgba(255,255,255,0.07)"
+                      stroke={ratio === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.07)'}
                       strokeDasharray={ratio === 0 ? undefined : '3 3'}
                     />
                     <text
@@ -231,10 +298,11 @@ export default function RevenueTrendChart({
                 </>
               )}
 
-              {points.map(({ item, idx, cx, cy, barH, slotW }) => {
+              {points.map(({ item, idx, cx, cy, barH, slotW, rev }) => {
                 const isHover = hoveredIdx === idx
-                const barW = Math.min(40, Math.max(16, slotW * 0.54))
-                const shortLabel = formatBucketAxis(item.bucket, period)
+                const barW = Math.min(44, Math.max(18, slotW * 0.52))
+                const shortLabel = formatBucketAxis(item, period, multiYear)
+                const hasVal = rev > 0 || item.valid_orders > 0
                 return (
                   <g
                     key={item.bucket}
@@ -245,21 +313,41 @@ export default function RevenueTrendChart({
                     {/* Vùng đón chuột rộng theo cột */}
                     <rect
                       x={cx - slotW / 2}
-                      y={24}
+                      y={20}
                       width={slotW}
-                      height={plotBottom - 24}
+                      height={plotBottom - 20 + 28}
                       fill="transparent"
                     />
 
+                    {/* Vạch chia nhỏ trên trục hoành */}
+                    <line
+                      x1={cx}
+                      y1={plotBottom}
+                      x2={cx}
+                      y2={plotBottom + 4}
+                      stroke={isHover ? '#38C6DF' : 'rgba(255,255,255,0.18)'}
+                    />
+
                     {chartType === 'bar' ? (
-                      <rect
-                        x={cx - barW / 2}
-                        y={cy}
-                        width={barW}
-                        height={barH}
-                        rx={5}
-                        fill={isHover ? 'url(#gomdonBarHoverGrad)' : 'url(#gomdonBarGrad)'}
-                      />
+                      barH > 0 ? (
+                        <rect
+                          x={cx - barW / 2}
+                          y={cy}
+                          width={barW}
+                          height={barH}
+                          rx={5}
+                          fill={isHover ? 'url(#gomdonBarHoverGrad)' : 'url(#gomdonBarGrad)'}
+                        />
+                      ) : (
+                        <rect
+                          x={cx - barW / 2}
+                          y={plotBottom - 2}
+                          width={barW}
+                          height={2}
+                          rx={1}
+                          fill={isHover ? 'rgba(56,198,223,0.45)' : 'rgba(255,255,255,0.08)'}
+                        />
+                      )
                     ) : (
                       <>
                         {isHover && (
@@ -275,30 +363,33 @@ export default function RevenueTrendChart({
                         <circle
                           cx={cx}
                           cy={cy}
-                          r={isHover ? 6 : 4.2}
-                          fill={isHover ? '#67E8F9' : '#38C6DF'}
+                          r={isHover ? 6 : hasVal ? 4.2 : 3}
+                          fill={isHover ? '#67E8F9' : hasVal ? '#38C6DF' : '#3f3f46'}
                           stroke="#111215"
                           strokeWidth={2}
                         />
                       </>
                     )}
 
-                    <text
-                      x={cx}
-                      y={cy - 8}
-                      textAnchor="middle"
-                      fill={isHover ? '#ffffff' : '#a1a1aa'}
-                      fontSize="9.5"
-                      fontFamily="ui-monospace, monospace"
-                    >
-                      {item.valid_orders}đ
-                    </text>
+                    {item.valid_orders > 0 && (
+                      <text
+                        x={cx}
+                        y={cy - 8}
+                        textAnchor="middle"
+                        fill={isHover ? '#ffffff' : '#a1a1aa'}
+                        fontSize="9.5"
+                        fontFamily="ui-monospace, monospace"
+                      >
+                        {item.valid_orders} đơn
+                      </text>
+                    )}
                     <text
                       x={cx}
                       y={222}
                       textAnchor="middle"
-                      fill={isHover ? '#38C6DF' : '#71717a'}
-                      fontSize="10"
+                      fill={isHover ? '#38C6DF' : hasVal ? '#a1a1aa' : '#52525b'}
+                      fontSize={period === 'week' ? '9.5' : '10.5'}
+                      fontWeight={hasVal || isHover ? 600 : 400}
                       fontFamily="ui-monospace, monospace"
                     >
                       {shortLabel}
